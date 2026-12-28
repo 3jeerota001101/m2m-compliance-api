@@ -1,7 +1,7 @@
 const https = require('https');
 
 const RESEND_KEY = process.env.RESEND_API_KEY;
-const SCANNER_URL = 'https://m2m-compliance-api.vercel.app';
+const SCANNER_URL = 'https://' + 'm2m-compliance-api.vercel.app';
 
 function fetchJson(hostname, path) {
   return new Promise((resolve) => {
@@ -42,8 +42,12 @@ async function sendAlert(co, statusTag) {
         'Content-Length': Buffer.byteLength(payload)
       }
     }, (res) => {
-      console.log(`Dispatched alert for ${co.name} (${co.domain}) -> HTTP ${res.statusCode}`);
-      resolve();
+      let body = '';
+      res.on('data', c => body += c);
+      res.on('end', () => {
+        console.log(`Dispatched alert for ${co.name} (${co.domain}) -> HTTP ${res.statusCode} ${res.statusCode !== 200 ? body : ''}`);
+        resolve();
+      });
     });
     req.on('error', (e) => { console.error(e); resolve(); });
     req.write(payload);
@@ -59,9 +63,9 @@ async function runNightlyScan() {
 
   console.log(`[${new Date().toISOString()}] Running Autonomous Scan | Mode: ${statusTag}`);
 
-  // Automatically pulls active California & Colorado tech organizations from public GitHub API
   const data = await fetchJson('https://github.com', '/search/users?q=type:org+location:California&per_page=15');
   const orgs = (data.items || []).filter(o => o.login && o.login.length > 2);
+  console.log(`Found ${orgs.length} candidate organizations.`);
 
   for (const org of orgs) {
     const details = await fetchJson('https://github.com', `/users/${org.login}`);
