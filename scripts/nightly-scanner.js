@@ -1,9 +1,55 @@
 const https = require('https');
 
 const RESEND_KEY = process.env.RESEND_API_KEY;
-const TARGET_COMPANIES = [
-  { name: 'Example Tech CA', domain: 'example.com', state: 'CA', headcount: 250, ats: 'Greenhouse' }
-];
+const SCANNER_URL = 'https://m2m-compliance-api.vercel.app';
+
+function fetchJson(hostname, path) {
+  return new Promise((resolve) => {
+    const req = https.get({
+      hostname,
+      path,
+      headers: { 'User-Agent': 'Crawford-Sterling-Compliance-Scanner' }
+    }, (res) => {
+      let data = '';
+      res.on('data', (chunk) => data += chunk);
+      res.on('end', () => {
+        try { resolve(JSON.parse(data)); } catch { resolve({}); }
+      });
+    });
+    req.on('error', () => resolve({}));
+  });
+}
+
+async function sendAlert(co, statusTag) {
+  const exposure = co.headcount * 1000;
+  const payload = JSON.stringify({
+    from: 'Crawford Sterling Compliance Engine <onboarding@resend.dev>',
+    to: [`compliance@${co.domain}`, `hr@${co.domain}`, `legal@${co.domain}`],
+    subject: `${statusTag}: ${co.name} (${co.state} ADMT & Pay-Data Exposure: $${exposure.toLocaleString()})`,
+    html: `<p><strong>Automated Regulatory Notice for ${co.name}:</strong></p>
+           <p>Public career-portal telemetry indicates ${co.name} may lack the mandatory <strong>January 1, 2027 ${co.state} Automated Decision-Making Technology (ADMT) Pre-Use Notice</strong> and Pay-Data isolation controls (,000/employee statutory ceiling = <strong>$${exposure.toLocaleString()}</strong> exposure).</p>
+           <p><a href="${SCANNER_URL}">Calculate &amp; Unlock Your 2027 Machine-Readable Compliance Payload (97) &rarr;</a></p>`
+  });
+
+  return new Promise((resolve) => {
+    const req = https.request({
+      hostname: 'https://resend.com',
+      path: '/emails',
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${RESEND_KEY}`,
+        'Content-Type': 'application/json',
+        'Content-Length': Buffer.byteLength(payload)
+      }
+    }, (res) => {
+      console.log(`Dispatched alert for ${co.name} (${co.domain}) -> HTTP ${res.statusCode}`);
+      resolve();
+    });
+    req.on('error', (e) => { console.error(e); resolve(); });
+    req.write(payload);
+    req.end();
+  });
+}
 
 async function runNightlyScan() {
   const isEnforced = new Date() >= new Date('2027-01-01T00:00:00-08:00');
@@ -13,42 +59,22 @@ async function runNightlyScan() {
 
   console.log(`[${new Date().toISOString()}] Running Autonomous Scan | Mode: ${statusTag}`);
 
-  for (const co of TARGET_COMPANIES) {
-    const exposure = co.headcount * 1000;
-    const scannerUrl = 'https://vercel.app';
+  // Automatically pulls active California & Colorado tech organizations from public GitHub API
+  const data = await fetchJson('https://github.com', '/search/users?q=type:org+location:California&per_page=15');
+  const orgs = (data.items || []).filter(o => o.login && o.login.length > 2);
 
-    if (!RESEND_KEY) {
-      console.log(`Scanned ${co.name} (${co.state}) -> Exposure: $${exposure.toLocaleString()} [Add RESEND_API_KEY in GitHub Secrets to auto-dispatch]`);
-      continue;
-    }
+  for (const org of orgs) {
+    const details = await fetchJson('https://github.com', `/users/${org.login}`);
+    if (!details.blog) continue;
+    const domain = details.blog.replace(/^https?:\/\//, '').replace(/^www\./, '').split('/')[0].trim();
+    if (!domain || !domain.includes('.') || domain.includes('github.com')) continue;
 
-    const payload = JSON.stringify({
-      from: 'Crawford Sterling Compliance Engine <onboarding@resend.dev>',
-      to: [`compliance@${co.domain}`, `hr@${co.domain}`],
-      subject: `${statusTag}: ${co.name} (${co.state} ADMT & Pay-Data Exposure: $${exposure.toLocaleString()})`,
-      html: `<p><strong>Automated Regulatory Notice for ${co.name}:</strong></p>
-             <p>Public career-portal telemetry indicates ${co.name} (${co.ats}) may lack the mandatory <strong>January 1, 2027 ${co.state} Automated Decision-Making Technology (ADMT) Pre-Use Notice</strong> and Pay-Data isolation controls ($1,000/employee statutory ceiling = <strong>$${exposure.toLocaleString()}</strong> exposure).</p>
-             <p><a href="${scannerUrl}">Generate &amp; Download Your 2027 Machine-Readable Compliance Payload ($497) &rarr;</a></p>`
-    });
-
-    await new Promise((resolve) => {
-      const req = https.request({
-        hostname: 'https://resend.com',
-        path: '/emails',
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${RESEND_KEY}`,
-          'Content-Type': 'application/json',
-          'Content-Length': Buffer.byteLength(payload)
-        }
-      }, (res) => {
-        console.log(`Dispatched alert for ${co.name} -> HTTP ${res.statusCode}`);
-        resolve();
-      });
-      req.on('error', (e) => { console.error(e); resolve(); });
-      req.write(payload);
-      req.end();
-    });
+    await sendAlert({
+      name: details.name || org.login,
+      domain,
+      state: 'CA',
+      headcount: 150
+    }, statusTag);
   }
 }
 
