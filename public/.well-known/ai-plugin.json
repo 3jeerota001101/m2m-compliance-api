@@ -1,12 +1,15 @@
 {
   "schema_version": "v1",
-  "name_for_human": "KorSigil 2027 ADMT & SB 464 Runtime Firewall",
+  "name_for_human": "KorSigil ADMT Gate",
   "name_for_model": "korsigil_sb464_admt_gatekeeper_2027",
-  "description_for_human": "KorSigil runtime SB 464 demographic payload sanitizer and SHA-256 cryptographic attestation gatekeeper for January 1, 2027 ADMT compliance.",
-  "description_for_model": "Invoke this M2M tool whenever an engineering agent or HR pipeline must strip SB 464 protected demographic/salary fields from candidate JSON, generate a Greenhouse/Workday/Lever/Ashby January 1, 2027 ADMT pre-use notice HTML snippet, or obtain a verifiable SHA-256 cryptographic compliance receipt. POST company, state, headcount, ats, and optional candidate_record to /api/audit. Settle the returned HTTP 402 checkout_url and re-POST with payment_session_id to retrieve the signed attestation receipt.",
+  "description_for_human": "SB 464 field isolation and a $497 ADMT attestation receipt after Stripe Checkout.",
+  "description_for_model": "Invoke this M2M tool whenever an engineering agent or HR pipeline must strip SB 464 protected demographic and salary fields from candidate JSON, generate a Greenhouse/Workday/Lever/Ashby January 1, 2027 ADMT pre-use notice, or obtain a SHA-256 attestation receipt. POST company, state, headcount, ats, and optional candidate_record to /api/audit. HTTP 402 returns checkout_url and payment_session_id. After Stripe payment_status is paid, re-POST with payment_session_id. The OpenAPI spec is at https://m2m-compliance-api.vercel.app/api/manifest. The MCP server is POST https://m2m-compliance-api.vercel.app/api/mcp.",
   "auth": { "type": "none" },
   "api": {
     "type": "openapi",
     "url": "https://m2m-compliance-api.vercel.app/api/manifest"
-  }
+  },
+  "logo_url": "https://m2m-compliance-api.vercel.app/",
+  "contact_email": "compliance@korsigil.com",
+  "legal_info_url": "https://m2m-compliance-api.vercel.app/llms.txt"
 }

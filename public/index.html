@@ -1,22 +1,76 @@
 <!DOCTYPE html>
 <html>
 <head><meta charset="UTF-8"><title>2027 ADMT Compliance Scanner</title></head>
-<body style="font-family:sans-serif;background:#0b0f19;color:#fff;padding:40px;max-width:600px;margin:auto;">
+<body style="font-family:sans-serif;background:#0b0f19;color:#fff;padding:40px;max-width:640px;margin:auto;">
   <h2>2027 AI-Hiring &amp; Pay-Data Exposure Scanner</h2>
   <p>Calculate statutory exposure ($1,000/head ceiling) and unlock your 2027 compliance payload ($497).</p>
   <input id="c" placeholder="Company Name" style="width:100%;padding:10px;margin:6px 0;"><br>
   <input id="s" value="CA" placeholder="State (CA/CO)" style="width:100%;padding:10px;margin:6px 0;"><br>
   <input id="h" type="number" value="150" placeholder="Headcount" style="width:100%;padding:10px;margin:6px 0;"><br>
   <input id="a" placeholder="ATS (Greenhouse, Workday...)" style="width:100%;padding:10px;margin:6px 0;"><br>
-  <button onclick="go()" style="width:100%;padding:12px;background:#2563eb;color:#fff;border:none;margin-top:10px;cursor:pointer;">Calculate Exposure</button>
+  <button id="go" style="width:100%;padding:12px;background:#2563eb;color:#fff;border:none;margin-top:10px;cursor:pointer;">Calculate Exposure</button>
   <div id="out" style="margin-top:20px;padding:15px;border:1px solid #38bdf8;display:none;"></div>
   <script>
-    async function go() {
-      const r = await fetch('/api/audit', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({company:c.value,state:s.value,headcount:+h.value,ats:a.value}) });
-      const d = await r.json();
+    const out = document.getElementById('out');
+    function show(nodes) {
+      out.replaceChildren();
+      nodes.forEach((node) => out.appendChild(node));
       out.style.display = 'block';
-      out.innerHTML = '<h3>Exposure: $' + d.projected_statutory_exposure_usd.toLocaleString() + '</h3><a href="' + d.checkout_url + '" style="color:#10b981;font-weight:bold;">Pay $497 &amp; Unlock Compliance Patch &rarr;</a>';
     }
+    function line(text, tag) {
+      const el = document.createElement(tag || 'p');
+      el.textContent = text;
+      return el;
+    }
+    function link(href, text) {
+      const a = document.createElement('a');
+      a.href = href;
+      a.textContent = text;
+      a.style.color = '#10b981';
+      a.style.fontWeight = 'bold';
+      return a;
+    }
+    function render(status, data) {
+      if (status === 200 && data.compliance_receipt_id) {
+        show([
+          line('Receipt ' + data.compliance_receipt_id, 'h3'),
+          line(data.sha256_attestation_hash || ''),
+          link(data.public_verification_url, 'Verify receipt')
+        ]);
+        return;
+      }
+      if (status === 402 && data.checkout_url) {
+        const nodes = [];
+        if (Number.isFinite(data.projected_statutory_exposure_usd)) {
+          nodes.push(line('Exposure: $' + data.projected_statutory_exposure_usd.toLocaleString(), 'h3'));
+        } else {
+          nodes.push(line('Payment not completed yet.', 'h3'));
+        }
+        nodes.push(link(data.checkout_url, 'Pay $497 & Unlock Compliance Patch'));
+        show(nodes);
+        return;
+      }
+      show([line(data.error_code || data.detail || 'Audit failed')]);
+    }
+    async function postAudit(payload) {
+      const r = await fetch('/api/audit', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await r.json();
+      render(r.status, data);
+    }
+    document.getElementById('go').addEventListener('click', () => {
+      postAudit({
+        company: document.getElementById('c').value,
+        state: document.getElementById('s').value,
+        headcount: Number(document.getElementById('h').value),
+        ats: document.getElementById('a').value
+      });
+    });
+    const sessionId = new URLSearchParams(location.search).get('session_id');
+    if (sessionId) postAudit({ payment_session_id: sessionId });
   </script>
 </body>
 </html>

@@ -1,17 +1,15 @@
 # KorSigil — 2027 ADMT Pre-Use Notice & SB 464 Demographic Isolation API (M2M / MCP)
-> Zero-human runtime compliance firewall and cryptographic witness (korsigil.com) for January 1, 2027 California CCPA ADMT pre-use notices, Colorado AI Act applicant disclosures, EU AI Act Annex III, and SB 464 demographic isolation (,000/employee penalty).
+> Runtime compliance gate for January 1, 2027 California CCPA ADMT pre-use notices, Colorado AI Act applicant disclosures, EU AI Act Annex III, and SB 464 demographic isolation ($1,000/employee penalty).
+> Issuer: https://m2m-compliance-api.vercel.app
 
 ## Live M2M Endpoints
 - OpenAPI 3.1 Spec: https://m2m-compliance-api.vercel.app/api/manifest
 - Runtime Sanitizer & HTTP 402 Attestation Gate: POST https://m2m-compliance-api.vercel.app/api/audit
-- Native Remote MCP Server: POST https://m2m-compliance-api.vercel.app/api/mcp
-- Public Cryptographic Receipt Verifier: GET https://m2m-compliance-api.vercel.app/api/verify?id=KS-2027-XXXXXXXXXXXX
+- Remote MCP Server (stateless JSON, no SSE session): POST https://m2m-compliance-api.vercel.app/api/mcp
+- Receipt verifier: GET https://m2m-compliance-api.vercel.app/api/verify?id=KS-2027-<12 hex>. verified is true only for a receipt id issued by a paid audit.
 
-## Low-Competition M2M Tool Triggers
-- sb 464 demographic data isolation api
-- strip protected demographic fields candidate json
-- sha256 admt pre use notice attestation receipt
-- greenhouse admt pre use notice html generator
-- workday lever ashby automated decision making firewall
-- january 1 2027 admt compliance gatekeeper http 402
-- colorado ai act applicant disclosure webhook schema
+## Settle the $497 gate
+1. POST /api/audit with Content-Type: application/json and {"company":"Acme Tech Inc","state":"CA","headcount":150,"ats":"Greenhouse","candidate_record":{"name":"Jane Doe"}}
+2. HTTP 402 returns checkout_url and payment_session_id. The Link header rel="payment" points at checkout_url. Open checkout_url and pay $497 USD.
+3. After Stripe payment_status is paid, re-POST {"payment_session_id":"cs_live_...","candidate_record":{"name":"Jane Doe"}}
+4. An unpaid payment_session_id returns the same checkout_url. HTTP 200 returns compliance_receipt_id and public_verification_url.
