@@ -1,9 +1,9 @@
-name: Autonomous Nightly 2027 Compliance Scanner
+name: KorSigil Autonomous 6-Hour Multi-ATS 2027 Scanner
 
 on:
   schedule:
-    - cron: '0 9 * * *' # Runs automatically every night at 1:00 AM PST / 9:00 AM UTC
-  workflow_dispatch:     # Also allows instant manual trigger anytime
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
 
 jobs:
   scan-and-dispatch:
@@ -13,7 +13,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Run Autonomous Nightly Scanner
+      - name: Run KorSigil Multi-ATS 2027 Compliance Scanner
         env:
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
         run: node scripts/nightly-scanner.js

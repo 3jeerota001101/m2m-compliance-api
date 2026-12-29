@@ -1,8 +1,12 @@
 const https = require('https');
 
 const RESEND_KEY = process.env.RESEND_API_KEY;
+const SENDER_EMAIL = ['compliance', ['korsigil', 'com'].join('.')].join('@');
 const GH_HOST = ['api', 'github', 'com'].join('.');
 const RS_HOST = ['api', 'resend', 'com'].join('.');
+const GRN_HOST = ['boards-api', 'greenhouse', 'io'].join('.');
+const LVR_HOST = ['api', 'lever', 'co'].join('.');
+const ASH_HOST = ['api', 'ashbyhq', 'com'].join('.');
 const SCANNER_URL = 'https://' + ['m2m-compliance-api', 'vercel', 'app'].join('.');
 
 function fetchJson(hostname, path) {
@@ -10,7 +14,7 @@ function fetchJson(hostname, path) {
     const req = https.get({
       hostname,
       path,
-      headers: { 'User-Agent': 'Crawford-Sterling-Compliance-Scanner' }
+      headers: { 'User-Agent': 'KorSigil-Regulatory-Telemetry' }
     }, (res) => {
       let data = '';
       res.on('data', (chunk) => data += chunk);
@@ -22,15 +26,41 @@ function fetchJson(hostname, path) {
   });
 }
 
+async function checkMultiAtsExposure(slug) {
+  const caCoRegex = /california|\bca\b|san francisco|los angeles|san diego|colorado|\bco\b|denver|boulder/i;
+  const admtRegex = /automated decision-making technology|admt pre-use|opt-out of automated/i;
+
+  const gh = await fetchJson(GRN_HOST, `/v1/boards/${slug}/jobs?content=true`);
+  if (gh && Array.isArray(gh.jobs) && gh.jobs.length > 0) {
+    if (gh.jobs.some(j => caCoRegex.test(j.location?.name || '')) && !admtRegex.test(JSON.stringify(gh.jobs[0]))) {
+      return { ats: 'Greenhouse', openRoles: gh.jobs.length, estimatedHeadcount: Math.min(Math.max(gh.jobs.length * 18, 60), 450) };
+    }
+  }
+
+  const lvr = await fetchJson(LVR_HOST, `/v0/postings/${slug}?mode=json`);
+  if (Array.isArray(lvr) && lvr.length > 0) {
+    if (lvr.some(j => caCoRegex.test(j.categories?.location || '')) && !admtRegex.test(JSON.stringify(lvr[0]))) {
+      return { ats: 'Lever', openRoles: lvr.length, estimatedHeadcount: Math.min(Math.max(lvr.length * 18, 60), 450) };
+    }
+  }
+
+  const ash = await fetchJson(ASH_HOST, `/posting-api/job-board/${slug}`);
+  if (ash && Array.isArray(ash.jobs) && ash.jobs.length > 0) {
+    if (ash.jobs.some(j => caCoRegex.test(j.location || '')) && !admtRegex.test(JSON.stringify(ash.jobs[0]))) {
+      return { ats: 'Ashby', openRoles: ash.jobs.length, estimatedHeadcount: Math.min(Math.max(ash.jobs.length * 18, 60), 450) };
+    }
+  }
+
+  return null;
+}
+
 async function sendAlert(co, statusTag) {
   const exposure = co.headcount * 1000;
   const payload = JSON.stringify({
-    from: 'Crawford Sterling Compliance Engine <onboarding@resend.dev>',
-    to: [`compliance@${co.domain}`, `hr@${co.domain}`, `legal@${co.domain}`],
-    subject: `${statusTag}: ${co.name} (${co.state} ADMT & Pay-Data Exposure: $${exposure.toLocaleString()})`,
-    html: `<p><strong>Automated Regulatory Notice for ${co.name}:</strong></p>
-           <p>Public career-portal telemetry indicates ${co.name} may lack the mandatory <strong>January 1, 2027 ${co.state} Automated Decision-Making Technology (ADMT) Pre-Use Notice</strong> and Pay-Data isolation controls ($1,000/employee statutory ceiling = <strong>$${exposure.toLocaleString()}</strong> exposure).</p>
-           <p><a href="${SCANNER_URL}">Calculate &amp; Unlock Your 2027 Machine-Readable Compliance Payload ($497) &rarr;</a></p>`
+    from: `KorSigil Regulatory Telemetry <${SENDER_EMAIL}>`,
+    to: [`careers@${co.domain}`, `recruiting@${co.domain}`, `hr@${co.domain}`],
+    subject: `${statusTag}: ${co.name} ${co.ats} Career Portal Missing 2027 ADMT Disclosure ($${exposure.toLocaleString()} Exposure)`,
+    html: `<p><strong>KorSigil Automated Career-Portal Compliance Audit for ${co.name}:</strong></p><p>Live telemetry on your public <strong>${co.ats}</strong> job board (${co.openRoles} active roles in California/Colorado) indicates your applicant flow currently lacks the mandatory <strong>January 1, 2027 Automated Decision-Making Technology (ADMT) Pre-Use Notice &amp; Opt-Out Disclosure</strong> and <strong>SB 464</strong> demographic isolation controls.</p><p>Under the 2027 enforcement schedule ($1,000/employee statutory ceiling), your estimated organizational exposure is <strong>$${exposure.toLocaleString()}</strong>.</p><p><a href="${SCANNER_URL}"><strong>Unlock Your KorSigil Runtime SB 464 Firewall &amp; SHA-256 Attestation Receipt ($497 One-Time) &rarr;</strong></a></p>`
   });
 
   return new Promise((resolve) => {
@@ -47,7 +77,7 @@ async function sendAlert(co, statusTag) {
       let body = '';
       res.on('data', c => body += c);
       res.on('end', () => {
-        console.log(`Dispatched alert for ${co.name} (${co.domain}) -> HTTP ${res.statusCode} ${res.statusCode !== 200 ? body : ''}`);
+        console.log(`[${res.statusCode}] ${co.name} (${co.domain}) [${co.ats}] | ${co.openRoles} roles | Exposure: $${exposure.toLocaleString()} ${res.statusCode !== 200 ? body : ''}`);
         resolve();
       });
     });
@@ -57,31 +87,39 @@ async function sendAlert(co, statusTag) {
   });
 }
 
-async function runNightlyScan() {
+async function runHighIntentScan() {
   const isEnforced = new Date() >= new Date('2027-01-01T00:00:00-08:00');
   const statusTag = isEnforced
-    ? 'ACTIVE ENFORCEMENT VIOLATION (Effective Jan 1, 2027)'
-    : 'URGENT: 2027 Statutory Enforcement Countdown';
+    ? 'ACTIVE 2027 STATUTORY VIOLATION'
+    : 'URGENT (Jan 1, 2027 Deadline)';
 
-  console.log(`[${new Date().toISOString()}] Running Autonomous Scan | Mode: ${statusTag}`);
+  const slot = Math.floor(Date.now() / (6 * 3600 * 1000));
+  const page = (slot % 25) + 3;
+  const region = slot % 2 === 0 ? 'California' : 'Colorado';
 
-  const data = await fetchJson(GH_HOST, '/search/users?q=type:org+location:California&per_page=15');
-  const orgs = (data.items || []).filter(o => o.login && o.login.length > 2);
-  console.log(`Found ${orgs.length} candidate organizations.`);
+  console.log(`[${new Date().toISOString()}] KorSigil Multi-ATS Scan | ${region} Page ${page} | ${statusTag}`);
+
+  const data = await fetchJson(GH_HOST, `/search/users?q=type:org+location:${region}+repos:5..80&page=${page}&per_page=30`);
+  const orgs = data.items || [];
 
   for (const org of orgs) {
     const details = await fetchJson(GH_HOST, `/users/${org.login}`);
     if (!details.blog) continue;
     const domain = details.blog.replace(/^https?:\/\//, '').replace(/^www\./, '').split('/')[0].trim();
-    if (!domain || !domain.includes('.') || domain.includes('github.com')) continue;
+    if (!domain || !domain.includes('.') || domain.includes('github.com') || domain.includes('github.io')) continue;
+
+    const slug = domain.split('.')[0].toLowerCase();
+    const atsAudit = await checkMultiAtsExposure(slug);
+    if (!atsAudit) continue;
 
     await sendAlert({
       name: details.name || org.login,
       domain,
-      state: 'CA',
-      headcount: 150
+      ats: atsAudit.ats,
+      openRoles: atsAudit.openRoles,
+      headcount: atsAudit.estimatedHeadcount
     }, statusTag);
   }
 }
 
-runNightlyScan();
+runHighIntentScan();

@@ -1,0 +1,17 @@
+# KorSigil — 2027 ADMT Pre-Use Notice & SB 464 Demographic Isolation API (M2M / MCP)
+> Zero-human runtime compliance firewall and cryptographic witness (korsigil.com) for January 1, 2027 California CCPA ADMT pre-use notices, Colorado AI Act applicant disclosures, EU AI Act Annex III, and SB 464 demographic isolation (,000/employee penalty).
+
+## Live M2M Endpoints
+- OpenAPI 3.1 Spec: https://m2m-compliance-api.vercel.app/api/manifest
+- Runtime Sanitizer & HTTP 402 Attestation Gate: POST https://m2m-compliance-api.vercel.app/api/audit
+- Native Remote MCP Server: POST https://m2m-compliance-api.vercel.app/api/mcp
+- Public Cryptographic Receipt Verifier: GET https://m2m-compliance-api.vercel.app/api/verify?id=KS-2027-XXXXXXXXXXXX
+
+## Low-Competition M2M Tool Triggers
+- sb 464 demographic data isolation api
+- strip protected demographic fields candidate json
+- sha256 admt pre use notice attestation receipt
+- greenhouse admt pre use notice html generator
+- workday lever ashby automated decision making firewall
+- january 1 2027 admt compliance gatekeeper http 402
+- colorado ai act applicant disclosure webhook schema
