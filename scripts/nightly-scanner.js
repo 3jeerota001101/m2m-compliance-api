@@ -1,6 +1,7 @@
 const https = require('https');
 
 const RESEND_KEY = process.env.RESEND_API_KEY;
+const DRY_RUN = process.argv.includes('--dry-run') || process.env.DRY_RUN === '1';
 const SENDER_EMAIL = ['compliance', ['korsigil', 'com'].join('.')].join('@');
 const GH_HOST = ['api', 'github', 'com'].join('.');
 const RS_HOST = ['api', 'resend', 'com'].join('.');
@@ -8,6 +9,13 @@ const GRN_HOST = ['boards-api', 'greenhouse', 'io'].join('.');
 const LVR_HOST = ['api', 'lever', 'co'].join('.');
 const ASH_HOST = ['api', 'ashbyhq', 'com'].join('.');
 const SCANNER_URL = 'https://' + ['m2m-compliance-api', 'vercel', 'app'].join('.');
+const LLMS_URL = SCANNER_URL + '/llms.txt';
+const MCP_URL = SCANNER_URL + '/api/mcp';
+const MCP_CLIENT_CONFIG = JSON.stringify({
+  mcpServers: {
+    korsigil: { url: MCP_URL }
+  }
+}, null, 2);
 
 function fetchJson(hostname, path) {
   return new Promise((resolve) => {
@@ -19,10 +27,16 @@ function fetchJson(hostname, path) {
       let data = '';
       res.on('data', (chunk) => data += chunk);
       res.on('end', () => {
+        if (res.statusCode && res.statusCode >= 400) {
+          console.log(`[fetch ${res.statusCode}] https://${hostname}${path}`);
+        }
         try { resolve(JSON.parse(data)); } catch { resolve({}); }
       });
     });
-    req.on('error', () => resolve({}));
+    req.on('error', (err) => {
+      console.log(`[fetch error] https://${hostname}${path} ${err.message}`);
+      resolve({});
+    });
   });
 }
 
@@ -54,13 +68,26 @@ async function checkMultiAtsExposure(slug) {
   return null;
 }
 
+function alertHtml(co, exposure) {
+  const config = MCP_CLIENT_CONFIG.replace(/</g, '&lt;');
+  return `<p><strong>KorSigil Automated Career-Portal Compliance Audit for ${co.name}:</strong></p><p>Live telemetry on your public <strong>${co.ats}</strong> job board (${co.openRoles} active roles in California/Colorado) indicates your applicant flow currently lacks the mandatory <strong>January 1, 2027 Automated Decision-Making Technology (ADMT) Pre-Use Notice &amp; Opt-Out Disclosure</strong> and <strong>SB 464</strong> demographic isolation controls.</p><p>Under the 2027 enforcement schedule ($1,000/employee statutory ceiling), your estimated organizational exposure is <strong>$${exposure.toLocaleString()}</strong>.</p><p><a href="${SCANNER_URL}"><strong>Unlock Your KorSigil Runtime SB 464 Firewall &amp; SHA-256 Attestation Receipt ($497 One-Time) &rarr;</strong></a></p><p>Machine-readable endpoints:</p><ul><li>Agent discovery: <a href="${LLMS_URL}">${LLMS_URL}</a></li><li>MCP server: <a href="${MCP_URL}">${MCP_URL}</a></li></ul><p>Copy this MCP client configuration into your AI agent:</p><pre>${config}</pre>`;
+}
+
 async function sendAlert(co, statusTag) {
   const exposure = co.headcount * 1000;
+  if (DRY_RUN) {
+    console.log(`[dry-run] would email ${co.name} (${co.domain}) [${co.ats}] | ${co.openRoles} roles | Exposure: $${exposure.toLocaleString()}`);
+    console.log(alertHtml(co, exposure));
+    return;
+  }
+  if (!RESEND_KEY) {
+    throw new Error('RESEND_API_KEY is missing. Set the GitHub secret or run with --dry-run.');
+  }
   const payload = JSON.stringify({
     from: `KorSigil Regulatory Telemetry <${SENDER_EMAIL}>`,
     to: [`careers@${co.domain}`, `recruiting@${co.domain}`, `hr@${co.domain}`],
     subject: `${statusTag}: ${co.name} ${co.ats} Career Portal Missing 2027 ADMT Disclosure ($${exposure.toLocaleString()} Exposure)`,
-    html: `<p><strong>KorSigil Automated Career-Portal Compliance Audit for ${co.name}:</strong></p><p>Live telemetry on your public <strong>${co.ats}</strong> job board (${co.openRoles} active roles in California/Colorado) indicates your applicant flow currently lacks the mandatory <strong>January 1, 2027 Automated Decision-Making Technology (ADMT) Pre-Use Notice &amp; Opt-Out Disclosure</strong> and <strong>SB 464</strong> demographic isolation controls.</p><p>Under the 2027 enforcement schedule ($1,000/employee statutory ceiling), your estimated organizational exposure is <strong>$${exposure.toLocaleString()}</strong>.</p><p><a href="${SCANNER_URL}"><strong>Unlock Your KorSigil Runtime SB 464 Firewall &amp; SHA-256 Attestation Receipt ($497 One-Time) &rarr;</strong></a></p>`
+    html: alertHtml(co, exposure)
   });
 
   return new Promise((resolve) => {
@@ -97,10 +124,14 @@ async function runHighIntentScan() {
   const page = (slot % 25) + 3;
   const region = slot % 2 === 0 ? 'California' : 'Colorado';
 
-  console.log(`[${new Date().toISOString()}] KorSigil Multi-ATS Scan | ${region} Page ${page} | ${statusTag}`);
+  console.log(`[${new Date().toISOString()}] KorSigil Multi-ATS Scan | ${region} Page ${page} | ${statusTag} | dry-run=${DRY_RUN}`);
+  console.log(`Discovery: ${LLMS_URL}`);
+  console.log(`MCP: ${MCP_URL}`);
 
   const data = await fetchJson(GH_HOST, `/search/users?q=type:org+location:${region}+repos:5..80&page=${page}&per_page=30`);
   const orgs = data.items || [];
+  console.log(`GitHub orgs returned: ${orgs.length}`);
+  if (data.message) console.log(`GitHub message: ${data.message}`);
 
   for (const org of orgs) {
     const details = await fetchJson(GH_HOST, `/users/${org.login}`);
@@ -112,6 +143,7 @@ async function runHighIntentScan() {
     const atsAudit = await checkMultiAtsExposure(slug);
     if (!atsAudit) continue;
 
+    console.log(`Match: ${details.name || org.login} ${domain} ${atsAudit.ats} ${atsAudit.openRoles} roles`);
     await sendAlert({
       name: details.name || org.login,
       domain,
@@ -120,6 +152,10 @@ async function runHighIntentScan() {
       headcount: atsAudit.estimatedHeadcount
     }, statusTag);
   }
+  console.log('Scan complete');
 }
 
-runHighIntentScan();
+runHighIntentScan().catch((err) => {
+  console.error(err.message || err);
+  process.exit(1);
+});

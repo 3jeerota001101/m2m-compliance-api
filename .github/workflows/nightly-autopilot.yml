@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: '0 */6 * * *'
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Log matches and skip Resend sends'
+        type: boolean
+        default: false
 
 jobs:
   scan-and-dispatch:
@@ -16,4 +21,5 @@ jobs:
       - name: Run KorSigil Multi-ATS 2027 Compliance Scanner
         env:
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
         run: node scripts/nightly-scanner.js

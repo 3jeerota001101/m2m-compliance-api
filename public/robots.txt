@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+Sitemap: https://m2m-compliance-api.vercel.app/sitemap.xml
+# LLMs-Txt: https://m2m-compliance-api.vercel.app/llms.txt
