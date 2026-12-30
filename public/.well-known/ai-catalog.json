@@ -1,0 +1,17 @@
+{
+  "specVersion": "1.0",
+  "host": {
+    "displayName": "KorSigil",
+    "identifier": "https://korsigil.com",
+    "documentationUrl": "https://korsigil.com/llms.txt"
+  },
+  "entries": [
+    {
+      "identifier": "urn:air:korsigil.com:mcp:korsigil",
+      "type": "application/mcp-server-card+json",
+      "displayName": "KorSigil — 2027 ADMT & SB 464 Compliance API",
+      "description": "Authoritative runtime MCP server for January 1, 2027 California CCPA ADMT pre-use notice, Colorado AI Act disclosure, and SB 464 demographic isolation ($1,000/employee penalty firewall).",
+      "url": "https://korsigil.com/api/mcp/server-card"
+    }
+  ]
+}

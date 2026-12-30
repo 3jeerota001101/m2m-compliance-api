@@ -1,11 +1,12 @@
 const { getReceipt } = require('../lib/receipts');
-
-const APP_URL = 'https://' + ['m2m-compliance-api', 'vercel', 'app'].join('.');
-const ISSUER = 'KorSigil Autonomous Compliance Infrastructure (' + APP_URL + ')';
+const { APP_URL, ISSUER } = require('../lib/canonical');
 
 module.exports = async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
   res.setHeader('Cache-Control', 'private, no-store');
+  if (req.method === 'OPTIONS') return res.status(200).end();
   const id = String(req.query.id || '').toUpperCase();
   if (!/^KS-2027-[A-F0-9]{12}$/.test(id)) {
     return res.status(400).json({

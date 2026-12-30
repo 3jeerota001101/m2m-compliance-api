@@ -1,4 +1,8 @@
 User-agent: *
 Allow: /
-Sitemap: https://m2m-compliance-api.vercel.app/sitemap.xml
-# LLMs-Txt: https://m2m-compliance-api.vercel.app/llms.txt
+Sitemap: https://korsigil.com/sitemap.xml
+# LLMs-Txt: https://korsigil.com/llms.txt
+# AI-Catalog: https://korsigil.com/.well-known/ai-catalog.json
+# AI-Plugin: https://korsigil.com/.well-known/ai-plugin.json
+# MCP: https://korsigil.com/api/mcp
+# MCP-Server-Card: https://korsigil.com/api/mcp/server-card

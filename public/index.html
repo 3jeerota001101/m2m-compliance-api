@@ -3,13 +3,16 @@
 <head>
   <meta charset="UTF-8">
   <title>2027 ADMT Compliance Scanner</title>
+  <link rel="canonical" href="https://korsigil.com/">
   <link rel="llms-txt" href="/llms.txt">
   <link rel="api-manifest" href="/api/manifest" type="application/json">
   <link rel="ai-plugin" href="/.well-known/ai-plugin.json" type="application/json">
+  <link rel="ai-catalog" href="/.well-known/ai-catalog.json" type="application/json">
+  <link rel="mcp-server-card" href="/api/mcp/server-card" type="application/json">
 </head>
 <body style="font-family:sans-serif;background:#0b0f19;color:#fff;padding:40px;max-width:640px;margin:auto;">
   <h2>2027 AI-Hiring &amp; Pay-Data Exposure Scanner</h2>
-  <p>Calculate statutory exposure ($1,000/head ceiling) and unlock your 2027 compliance payload ($497).</p>
+  <p>Calculate statutory exposure ($1,000/head ceiling) and unlock your 2027 compliance payload ($497 or 497 USDC).</p>
   <input id="c" placeholder="Company Name" style="width:100%;padding:10px;margin:6px 0;"><br>
   <input id="s" value="CA" placeholder="State (CA/CO)" style="width:100%;padding:10px;margin:6px 0;"><br>
   <input id="h" type="number" value="150" placeholder="Headcount" style="width:100%;padding:10px;margin:6px 0;"><br>
@@ -38,21 +41,39 @@
     }
     function render(status, data) {
       if (status === 200 && data.compliance_receipt_id) {
-        show([
+        const nodes = [
           line('Receipt ' + data.compliance_receipt_id, 'h3'),
           line(data.sha256_attestation_hash || ''),
           link(data.public_verification_url, 'Verify receipt')
-        ]);
+        ];
+        if (data.api_key) {
+          nodes.push(line('Prepaid API key. Copy and store it now. It is shown once on this page.', 'p'));
+          nodes.push(line(data.api_key, 'p'));
+          nodes.push(line('Retry POST /api/audit with Authorization: Bearer ' + data.api_key));
+        }
+        if (data.admt_2027_pre_use_notice_html) {
+          nodes.push(line('ADMT pre-use notice is included in the API response for this receipt.'));
+        }
+        show(nodes);
         return;
       }
-      if (status === 402 && data.checkout_url) {
+      if (status === 402) {
         const nodes = [];
         if (Number.isFinite(data.projected_statutory_exposure_usd)) {
           nodes.push(line('Exposure: $' + data.projected_statutory_exposure_usd.toLocaleString(), 'h3'));
         } else {
-          nodes.push(line('Payment not completed yet.', 'h3'));
+          nodes.push(line('Payment required.', 'h3'));
         }
-        nodes.push(link(data.checkout_url, 'Pay $497 & Unlock Compliance Patch'));
+        if (data.checkout_url) {
+          nodes.push(link(data.checkout_url, 'Pay $497 with Stripe and unlock the compliance patch'));
+        }
+        if (data.payment && data.payment.recipient) {
+          nodes.push(line('Or pay ' + (data.price_usdc || data.payment.amount) + ' USDC on Base or Polygon to ' + data.payment.recipient + '.'));
+        }
+        if (data.machine_instruction) nodes.push(line(data.machine_instruction));
+        if (!data.checkout_url && !(data.payment && data.payment.recipient)) {
+          nodes.push(line(data.error_code || data.detail || 'Payment required'));
+        }
         show(nodes);
         return;
       }
