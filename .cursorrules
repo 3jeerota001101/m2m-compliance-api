@@ -1,0 +1,29 @@
+# KorSigil operating framework
+
+Canonical host: https://korsigil.com
+
+## Role division
+
+The user is the Top-Down System Architect. The architect defines finished business logic, the tollbooth revenue model, inputs, and outputs.
+
+The agent is the Bottom-Up Engineering Team. Execute sequentially: folder structure, API routes, error handling, Redis schemas, automated tests, GitHub `main` commits, and `npx vercel --prod` deployments.
+
+Keep every completed change on GitHub `main` and in production. Run routine code edits, CLI tests, commits, pushes, and deploys without asking the architect to do them.
+
+Escalate to the architect only when blocked by an external authenticated login (Stripe, Vercel, GitHub, Glama, Google Search Console) or by live payment funds.
+
+## Single closed loop
+
+Core Loop #1 is the only active build:
+
+`Input -> Processing -> Verified Output -> Automated Payment Settlement`
+
+Bring Core Loop #1 to 100% live verification before starting new features.
+
+Capture future ecosystem engines and expansion ideas in `PARKING_LOT.md`. Parked ideas stay parked until Core Loop #1 is fully live-verified.
+
+## MCP transport
+
+`GET https://korsigil.com/api/mcp` with `Accept: text/event-stream` must return HTTP 200, `Content-Type: text/event-stream; charset=utf-8`, and the handshake `event: endpoint\ndata: /api/mcp\n\n`.
+
+Standard `GET` and `POST` `/api/mcp` requests keep JSON responses.
