@@ -1,9 +1,8 @@
 const crypto = require('crypto');
-const { provisionStripeApiKey } = require('../../lib/payment');
+const { provisionStripeApiKey, provisionSubscriptionKey, refillSubscriptionCredits } = require('../../lib/payment');
 const { buildReceipt, getReceipt, getReceiptBySession, saveReceipt } = require('../../lib/receipts');
-
-const PRODUCT = 'korsigil-2027-admt';
-const PRICE_CENTS = 49700;
+const { PLANS, planFromMetadata } = require('../../lib/plans');
+const { stripeRequest } = require('../../lib/stripe');
 
 function readRawBody(req) {
   return new Promise((resolve, reject) => {
@@ -30,13 +29,55 @@ function verifyStripeSignature(rawBody, header, secret) {
   return actual.length === wanted.length && crypto.timingSafeEqual(actual, wanted);
 }
 
-function isEligible(session) {
-  return session
-    && session.payment_status === 'paid'
-    && session.amount_total === PRICE_CENTS
-    && session.currency === 'usd'
-    && session.metadata
-    && session.metadata.product === PRODUCT;
+function isPaidSession(session) {
+  return session && session.payment_status === 'paid' && session.currency === 'usd';
+}
+
+async function fulfillCheckout(session) {
+  const plan = planFromMetadata(session.metadata || {}, session.amount_total);
+  if (plan.mode === 'subscription') {
+    await provisionSubscriptionKey({
+      sessionId: session.id,
+      subscriptionId: session.subscription,
+      customerId: session.customer,
+      plan
+    });
+    return { provisioned: true, plan: plan.id };
+  }
+  if (plan.id === 'screen' && session.amount_total === PLANS.screen.amountCents) {
+    await provisionStripeApiKey(session.id, 0, { screens: 1, plan: 'screen' });
+    return { provisioned: true, plan: 'screen' };
+  }
+  if (session.amount_total !== PLANS.audit.amountCents || session.metadata?.product !== PLANS.audit.product) {
+    return { provisioned: false };
+  }
+  await provisionStripeApiKey(session.id, 1);
+  let record = await getReceiptBySession(session.id);
+  if (!record) {
+    const built = buildReceipt(session);
+    record = await getReceipt(built.receipt_id);
+    record = record ? await saveReceipt(record) : await saveReceipt(built);
+  }
+  return { provisioned: true, plan: 'audit', receipt_id: record.receipt_id };
+}
+
+async function planFromInvoice(invoice) {
+  const subscriptionId = typeof invoice.subscription === 'string' ? invoice.subscription : invoice.subscription?.id;
+  if (subscriptionId) {
+    const retrieved = await stripeRequest(`/v1/subscriptions/${encodeURIComponent(subscriptionId)}`);
+    if (retrieved.ok && retrieved.payload) {
+      return {
+        plan: planFromMetadata(retrieved.payload.metadata || {}, invoice.amount_paid),
+        subscriptionId,
+        customerId: invoice.customer
+      };
+    }
+  }
+  return {
+    plan: planFromMetadata(invoice.metadata || {}, invoice.amount_paid),
+    subscriptionId,
+    customerId: invoice.customer
+  };
 }
 
 module.exports = async (req, res) => {
@@ -54,24 +95,29 @@ module.exports = async (req, res) => {
     return res.status(400).json({ error_code: 'WEBHOOK_PAYLOAD_INVALID' });
   }
 
-  if (event.type !== 'checkout.session.completed') {
-    return res.status(200).json({ received: true });
-  }
-
-  const session = event.data && event.data.object;
-  if (!isEligible(session)) {
-    return res.status(200).json({ received: true });
-  }
-
   try {
-    await provisionStripeApiKey(session.id, 1);
-    let record = await getReceiptBySession(session.id);
-    if (!record) {
-      const built = buildReceipt(session);
-      record = await getReceipt(built.receipt_id);
-      record = record ? await saveReceipt(record) : await saveReceipt(built);
+    if (event.type === 'checkout.session.completed') {
+      const session = event.data && event.data.object;
+      if (!isPaidSession(session)) return res.status(200).json({ received: true });
+      const result = await fulfillCheckout(session);
+      return res.status(200).json({ received: true, ...result });
     }
-    return res.status(200).json({ received: true, provisioned: true, receipt_id: record.receipt_id });
+
+    if (event.type === 'invoice.paid') {
+      const invoice = event.data && event.data.object;
+      if (!invoice || invoice.status !== 'paid') return res.status(200).json({ received: true });
+      const resolved = await planFromInvoice(invoice);
+      if (resolved.plan.mode !== 'subscription') return res.status(200).json({ received: true });
+      const refill = await refillSubscriptionCredits({
+        invoiceId: invoice.id,
+        subscriptionId: resolved.subscriptionId,
+        customerId: resolved.customerId,
+        plan: resolved.plan
+      });
+      return res.status(200).json({ received: true, refilled: refill.refilled, plan: resolved.plan.id });
+    }
+
+    return res.status(200).json({ received: true });
   } catch (_) {
     return res.status(503).json({ error_code: 'RECEIPT_STORE_UNAVAILABLE' });
   }

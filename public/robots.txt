@@ -6,3 +6,6 @@ Sitemap: https://korsigil.com/sitemap.xml
 # AI-Plugin: https://korsigil.com/.well-known/ai-plugin.json
 # MCP: https://korsigil.com/api/mcp
 # MCP-Server-Card: https://korsigil.com/api/mcp/server-card
+# Terms: https://korsigil.com/terms
+# Privacy: https://korsigil.com/privacy
+# Free-Preview: https://korsigil.com/api/preview-exposure

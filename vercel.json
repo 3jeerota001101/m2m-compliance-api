@@ -4,6 +4,10 @@
       "includeFiles": "lib/**"
     }
   },
+  "rewrites": [
+    { "source": "/terms", "destination": "/terms.html" },
+    { "source": "/privacy", "destination": "/privacy.html" }
+  ],
   "headers": [
     {
       "source": "/.well-known/ai-catalog.json",

@@ -7,17 +7,34 @@ const {
   machineInstruction,
   readBearer,
   readPaymentProof,
+  readStripePaymentIntent,
+  isPaymentIntentId,
   verifyUsdcPayment,
   claimTxHash,
   releaseTxHash,
   lookupApiKey,
   decrementCredit,
   refundCredit,
-  provisionStripeApiKey
+  provisionStripeApiKey,
+  claimPaymentIntent,
+  releasePaymentIntent,
+  consumeMintedKeyCredit,
+  consumeLinkedPaymentIntent
 } = require('../lib/payment');
+const {
+  stripeM2mChallenge,
+  retrievePaymentIntent,
+  paymentIntentMatchesTier,
+  stripeSecret: stripeM2mSecret
+} = require('../lib/stripe');
 
 const STRIPE_HOST = ['api', 'stripe', 'com'].join('.');
 const { APP_URL, ISSUER } = require('../lib/canonical');
+const { riskAssessment } = require('../lib/risk');
+const { normalizeState, noticesFor, verifiedBadgeHtml } = require('../lib/jurisdictions');
+const { planFromMetadata } = require('../lib/plans');
+const { provisionSubscriptionKey } = require('../lib/payment');
+const { withLegalNotice } = require('../lib/legal');
 const PRODUCT = 'korsigil-2027-admt';
 const PRICE_CENTS = 49700;
 
@@ -27,27 +44,23 @@ function asHeadcount(value, fallback) {
   return Math.min(Math.floor(n), 1000000);
 }
 
-function escapeHtml(value) {
-  return String(value).replace(/[&<>"']/g, (ch) => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-  }[ch]));
-}
-
 function sendJson(res, status, payload, extraHeaders) {
   res.setHeader('Cache-Control', 'private, no-store');
   if (extraHeaders) {
     for (const [key, value] of Object.entries(extraHeaders)) res.setHeader(key, value);
   }
-  return res.status(status).json(payload);
+  return res.status(status).json(withLegalNotice(payload));
 }
 
 function attestationBody(record, sanitizedResult) {
+  const notices = noticesFor(record);
   const body = {
     status: 'COMPLIANT_VERIFIED',
     issuer: ISSUER,
     compliance_receipt_id: record.receipt_id,
     sha256_attestation_hash: record.sha256,
     public_verification_url: `${APP_URL}/api/verify?id=${record.receipt_id}`,
+    verified_badge_html: verifiedBadgeHtml(record.receipt_id),
     verified_at: record.issued_at,
     company: record.company,
     jurisdiction: record.state,
@@ -55,7 +68,10 @@ function attestationBody(record, sanitizedResult) {
     headcount: record.headcount,
     amount_total_usd: 497,
     price_usdc: priceUsdc(),
-    admt_2027_pre_use_notice_html: `<div data-admt-receipt="${escapeHtml(record.receipt_id)}" data-sha256="${escapeHtml(record.sha256)}" class="admt-2027-disclosure"><strong>Notice of Automated Decision-Making Technology (ADMT):</strong> ${escapeHtml(record.company)} utilizes automated screening tools within ${escapeHtml(record.ats)}. Under California CCPA ADMT regulations (effective Jan 1, 2027) and the Colorado AI Act, you have the right to opt out of automated profiling and request human review prior to evaluation. Verified by KorSigil (<a href="${APP_URL}/api/verify?id=${encodeURIComponent(record.receipt_id)}">${escapeHtml(record.receipt_id)}</a>).</div>`
+    enforcement_deadline: '2027-01-01',
+    statutory_notices: notices.statutory_notices,
+    firewall_rules: notices.firewall_rules,
+    admt_2027_pre_use_notice_html: notices.admt_2027_pre_use_notice_html
   };
   if (sanitizedResult) {
     body.sb464_firewall = {
@@ -155,6 +171,10 @@ async function send402(res, ctx, extra) {
     jurisdiction: ctx.state,
     ats_target: ctx.ats,
     projected_statutory_exposure_usd: ctx.headcount * 1000,
+    enforcement_deadline: '2027-01-01',
+    enforcement_status: 'effective_immediately',
+    statutory_penalty_per_employee_usd: 1000,
+    risk_assessment: riskAssessment(ctx.headcount, 497),
     sb464_preview_detected_protected_fields: ctx.strippedFields,
     remediation_fee_usd: 497,
     price_usdc: requirements.amount,
@@ -170,7 +190,8 @@ async function send402(res, ctx, extra) {
         { name: 'polygon', chain_id: 137, usdc: '0x3c499c542cEF5E3811e1192ce70d8cC03d5c3359' }
       ],
       retry_header: 'X-Payment-Proof',
-      api_key_header: 'Authorization: Bearer <API_KEY>'
+      api_key_header: 'Authorization: Bearer <API_KEY>',
+      stripe_m2m: stripeM2mChallenge('audit')
     },
     payment_session_id: checkout ? checkout.id : null,
     checkout_url: checkout ? checkout.url : null,
@@ -190,7 +211,7 @@ async function send402(res, ctx, extra) {
 module.exports = async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Payment-Session, X-Payment-Proof');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Payment-Session, X-Payment-Proof, X-Stripe-Payment-Intent');
 
   if (req.method === 'OPTIONS') return res.status(200).end();
   if (req.method !== 'POST') {
@@ -200,7 +221,7 @@ module.exports = async (req, res) => {
   const body = req.body || {};
   const ctx = {
     company: String(body.company || 'Enterprise Organization').slice(0, 500),
-    state: String(body.state || 'CA').toUpperCase().slice(0, 16),
+    state: normalizeState(body.state || 'CA'),
     headcount: asHeadcount(body.headcount, 150),
     ats: String(body.ats || 'Greenhouse').slice(0, 100),
     strippedFields: []
@@ -211,6 +232,7 @@ module.exports = async (req, res) => {
 
   const apiKey = readBearer(req) || String(body.api_key || '');
   const paymentProof = readPaymentProof(req) || String(body.payment_proof || '');
+  const stripePi = readStripePaymentIntent(req) || String(body.stripe_payment_intent || '');
   const paymentSessionId = body.payment_session_id || req.headers['x-payment-session'] || '';
 
   try {
@@ -219,7 +241,7 @@ module.exports = async (req, res) => {
       if (!key) {
         return sendJson(res, 401, { status: 'API_KEY_INVALID', error_code: 'API_KEY_INVALID', issuer: ISSUER });
       }
-      if (key.credits < 1) {
+      if (!key.unlimited_audits && key.credits < 1) {
         return send402(res, ctx, { error_code: 'API_KEY_NO_CREDITS', detail: 'API key has no audit credits remaining.' });
       }
       const remaining = await decrementCredit(key.id);
@@ -228,11 +250,48 @@ module.exports = async (req, res) => {
       }
       try {
         const record = await issueReceipt(`apikey:${key.id}:${crypto.randomUUID()}`, ctx);
-        return sendJson(res, 200, attestationBody(record, hasCandidate ? sanitizedResult : null), {
-          'X-Credits-Remaining': String(remaining)
-        });
+        await consumeLinkedPaymentIntent(key.id);
+        const headers = { 'X-Credits-Remaining': String(remaining) };
+        if (key.webhook_priority) headers['X-KorSigil-Priority'] = 'enterprise';
+        return sendJson(res, 200, attestationBody(record, hasCandidate ? sanitizedResult : null), headers);
       } catch (err) {
         await refundCredit(key.id);
+        throw err;
+      }
+    }
+
+    if (stripePi) {
+      if (!isPaymentIntentId(stripePi) || !stripeM2mSecret()) {
+        return send402(res, ctx, {
+          error_code: 'PAYMENT_INTENT_INVALID',
+          detail: 'X-Stripe-Payment-Intent must be a succeeded Stripe PaymentIntent id.'
+        });
+      }
+      const retrieved = await retrievePaymentIntent(stripePi);
+      const intent = retrieved.payload;
+      if (!retrieved.ok || !paymentIntentMatchesTier(intent, 'audit')) {
+        return send402(res, ctx, {
+          error_code: 'PAYMENT_NOT_ELIGIBLE',
+          detail: 'PaymentIntent must be succeeded, usd, and at least 49700 cents.'
+        });
+      }
+      const claimed = await claimPaymentIntent(intent.id);
+      if (!claimed) {
+        return sendJson(res, 409, {
+          status: 'PAYMENT_REPLAY',
+          error_code: 'PAYMENT_REPLAY',
+          issuer: ISSUER,
+          detail: 'This PaymentIntent has already been used.'
+        });
+      }
+      try {
+        await consumeMintedKeyCredit(intent.id, 'audit');
+        const record = await issueReceipt(`pi:${intent.id}`, ctx);
+        return sendJson(res, 200, attestationBody(record, hasCandidate ? sanitizedResult : null), {
+          'X-Stripe-Payment-Intent-Accepted': intent.id
+        });
+      } catch (err) {
+        await releasePaymentIntent(intent.id);
         throw err;
       }
     }
@@ -278,6 +337,24 @@ module.exports = async (req, res) => {
         });
       }
       if (session.status === 'open' && session.url) return send402(res, ctx, { checkout: session });
+      const plan = planFromMetadata(session.metadata || {}, session.amount_total);
+      if (session.payment_status === 'paid' && (plan.id === 'growth' || plan.id === 'enterprise')) {
+        const apiKey = await provisionSubscriptionKey({
+          sessionId: session.id,
+          subscriptionId: session.subscription,
+          customerId: session.customer,
+          plan
+        });
+        return sendJson(res, 200, {
+          status: 'SUBSCRIPTION_ACTIVE',
+          issuer: ISSUER,
+          plan: plan.id,
+          api_key: apiKey,
+          credits: plan.unlimitedAudits ? 'unlimited' : plan.audits,
+          screen_credits: plan.unlimitedScreens ? 'unlimited' : plan.screens,
+          api_key_header: 'Authorization: Bearer <API_KEY>'
+        });
+      }
       if (!isEligible(session)) {
         return sendJson(res, 409, {
           status: 'PAYMENT_NOT_ELIGIBLE',

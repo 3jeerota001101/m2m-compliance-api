@@ -1,4 +1,4 @@
-name: KorSigil Autonomous 6-Hour AI Recruiting Scanner
+name: KorSigil Autonomous 6-Hour CA/CO Buyer Scanner
 
 on:
   schedule:
@@ -36,4 +36,5 @@ jobs:
           UPSTASH_REDIS_REST_TOKEN: ${{ secrets.UPSTASH_REDIS_REST_TOKEN }}
           ENABLE_GITHUB_ISSUES: ${{ inputs.enable_github_issues && 'true' || vars.ENABLE_GITHUB_ISSUES || 'false' }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && '1' || '0' }}
+          BUSINESS_MAILING_ADDRESS: ${{ vars.BUSINESS_MAILING_ADDRESS || 'KorSigil Compliance Infrastructure, Henderson, NV 89014' }}
         run: node scripts/nightly-scanner.js

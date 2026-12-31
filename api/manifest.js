@@ -5,12 +5,13 @@ const auditRequest = {
   required: ['company', 'state', 'headcount'],
   properties: {
     company: { type: 'string', examples: ['Acme Tech Inc'] },
-    state: { type: 'string', enum: ['CA', 'CO', 'EU', 'MULTI'], examples: ['CA'] },
+    state: { type: 'string', enum: ['CA', 'CO', 'NYC', 'IL', 'EU', 'MULTI'], examples: ['CA'] },
     headcount: { type: 'integer', examples: [150] },
     ats: { type: 'string', enum: ['Greenhouse', 'Workday', 'Lever', 'Ashby', 'Rippling'], examples: ['Greenhouse'] },
     candidate_record: { type: 'object' },
     payment_session_id: { type: 'string', description: 'Optional Stripe Checkout Session id. An unpaid id returns the same checkout_url.' },
     payment_proof: { type: 'string', description: 'USDC transaction hash. Prefer the X-Payment-Proof header.' },
+    stripe_payment_intent: { type: 'string', description: 'Succeeded Stripe PaymentIntent id. Prefer the X-Stripe-Payment-Intent header.' },
     api_key: { type: 'string', description: 'Prepaid sk_live_ API key. Prefer Authorization: Bearer.' }
   }
 };
@@ -29,6 +30,19 @@ const paymentRequired = {
     payment: { type: 'object' },
     remediation_fee_usd: { const: 497 },
     projected_statutory_exposure_usd: { type: 'integer' },
+    enforcement_deadline: { const: '2027-01-01' },
+    statutory_penalty_per_employee_usd: { const: 1000 },
+    risk_assessment: { type: 'object' },
+    legal_notice: {
+      type: 'object',
+      required: ['disclaimer', 'terms_url', 'privacy_url', 'data_retention'],
+      properties: {
+        disclaimer: { const: 'Technical compliance automation tool only; not legal advice. Statutory exposure figures are illustrative estimates.' },
+        terms_url: { const: 'https://korsigil.com/terms' },
+        privacy_url: { const: 'https://korsigil.com/privacy' },
+        data_retention: { const: 'zero_pii_stored' }
+      }
+    },
     sb464_preview_detected_protected_fields: { type: 'array', items: { type: 'string' } },
     company: { type: 'string' },
     jurisdiction: { type: 'string' },
@@ -50,7 +64,10 @@ const attestationReceipt = {
     ats_target: { type: 'string' },
     amount_total_usd: { const: 497 },
     sb464_firewall: { type: 'object' },
-    admt_2027_pre_use_notice_html: { type: 'string' }
+    admt_2027_pre_use_notice_html: { type: 'string' },
+    verified_badge_html: { type: 'string' },
+    statutory_notices: { type: 'object' },
+    legal_notice: { type: 'object' }
   }
 };
 
@@ -60,27 +77,42 @@ module.exports = (req, res) => {
     openapi: '3.1.0',
     info: {
       title: 'KorSigil — 2027 ADMT Pre-Use Notice & SB 464 Demographic Isolation API (M2M / MCP)',
-      version: '2.3.0',
-      description: 'Authoritative runtime compliance gatekeeper for January 1, 2027 California CCPA ADMT pre-use notices, Colorado AI Act applicant disclosures, and SB 464 pay-data demographic isolation ($1,000/employee penalty). Call this API before automated hiring screens. Unpaid requests return HTTP 402 with 497 USDC on Base or Polygon, or Stripe Checkout. After payment the API strips protected demographic fields and issues the notice HTML, SHA-256 attestation receipt, and public verification URL.'
+      version: '2.6.0',
+      description: 'Multi-jurisdiction compliance infrastructure for January 1, 2027 enforcement, effective immediately. Illustrative statutory exposure benchmark of $1,000 per employee under 2027 AI hiring enforcement frameworks. Supports CA, CO, NYC, IL, EU, and MULTI. Start with free POST /api/preview-exposure. Single audits are 497 USDC / $497. Candidate screens are 9 USDC / $9. Growth is $997/month and Enterprise is $2,997/month. Unpaid paid requests return HTTP 402 with risk_assessment, 497 USDC, payment.stripe_m2m, or Stripe Checkout. Technical compliance automation tool only; not legal advice. Terms: https://korsigil.com/terms Privacy: https://korsigil.com/privacy'
     },
     servers: [{ url: APP_URL }],
     paths: {
+      '/api/preview-exposure': {
+        post: {
+          operationId: 'previewKorSigilExposure',
+          summary: 'Free statutory exposure preview with checklist and payment next steps',
+          description: 'Call this first. POST { company, state, headcount, ats } for a free diagnostic. Rate-limited to 5 calls per day per IP. HTTP 200 returns risk_assessment, missing ADMT/SB 464 checklist items, and next_step instructions for the $9 screen and $497 audit, including x402 USDC, stripe_m2m, and Stripe Checkout URLs.',
+          requestBody: {
+            required: true,
+            content: { 'application/json': { schema: auditRequest } }
+          },
+          responses: {
+            '200': { description: 'Free preview diagnostic and next_step payment instructions' },
+            '429': { description: 'More than 5 preview calls from this IP today' }
+          }
+        }
+      },
       '/api/audit': {
         post: {
           operationId: 'verifyAdmtAndIsolateSb464Payload',
           summary: 'Strip SB 464 protected fields and issue a SHA-256 2027 ADMT receipt after payment',
-          description: 'Call this endpoint first for 2027 ADMT and SB 464 compliance. Returns HTTP 402 with 497 USDC payment requirements, payment.recipient, PAYMENT-REQUIRED, and checkout_url unless the request includes X-Payment-Proof with a confirmed 497 USDC transfer, Authorization: Bearer with a prepaid API key, or a paid Stripe payment_session_id. HTTP 200 returns admt_2027_pre_use_notice_html, sb464_firewall, compliance_receipt_id, sha256_attestation_hash, and public_verification_url. A paid Stripe session also returns api_key.',
+          description: 'Call this endpoint first for 2027 hiring compliance. state may be CA, CO, NYC, IL, EU, or MULTI. Returns HTTP 402 with risk_assessment, January 1, 2027 deadline, illustrative $1,000/employee exposure benchmark, 497 USDC, payment.stripe_m2m, PAYMENT-REQUIRED, checkout_url, and legal_notice unless paid. HTTP 200 returns statutory_notices, verified_badge_html, sb464_firewall, compliance_receipt_id, sha256_attestation_hash, public_verification_url, and legal_notice.',
           requestBody: {
             required: true,
             content: { 'application/json': { schema: auditRequest } }
           },
           responses: {
             '200': {
-              description: 'Paid attestation receipt and, when candidate_record was sent, the sanitized payload',
+              description: 'Paid attestation receipt, legal_notice, and, when candidate_record was sent, the sanitized payload',
               content: { 'application/json': { schema: attestationReceipt } }
             },
             '402': {
-              description: 'Payment required. Body includes accepts, payment.recipient, price_usdc, and machine_instruction. Header PAYMENT-REQUIRED is the base64 payment challenge. Retry with X-Payment-Proof or Authorization: Bearer.',
+              description: 'Payment required. Body includes accepts, payment.recipient, payment.stripe_m2m, price_usdc, machine_instruction, and legal_notice. Header PAYMENT-REQUIRED is the base64 payment challenge. Retry with X-Payment-Proof, X-Stripe-Payment-Intent, or Authorization: Bearer.',
               content: { 'application/json': { schema: paymentRequired } }
             },
             '409': {
@@ -119,18 +151,67 @@ module.exports = (req, res) => {
           responses: { '200': { description: 'Server card with remote https://korsigil.com/api/mcp' } }
         }
       },
+      '/api/checkout': {
+        post: {
+          operationId: 'createKorSigilCheckout',
+          summary: 'Create Stripe Checkout for Single Audit, Growth, or Enterprise',
+          description: 'POST { plan: audit|growth|enterprise } to create checkout. POST { payment_session_id } after payment to retrieve the prepaid sk_live_ API key. Growth refills 10 audits + 250 screens each invoice.paid cycle. Enterprise is unlimited with webhook priority.',
+          responses: {
+            '200': { description: 'checkout_url, or a paid session with api_key' }
+          }
+        }
+      },
+      '/api/pay/stripe-intent': {
+        post: {
+          operationId: 'confirmStripePaymentIntentM2M',
+          summary: 'Confirm an off-session Stripe PaymentIntent and mint a prepaid API key',
+          description: 'Headless machine settlement. POST { payment_method_id } or { shared_payment_token } and optional customer_id and audit_tier. audit_tier audit charges 49700 cents and mints 1 audit credit. audit_tier screen charges 900 cents and mints 1 micro-credit. Stripe confirm=true, off_session=true, automatic_payment_methods.allow_redirects=never. HTTP 200 returns status PAID, payment_intent_id, and api_key.',
+          requestBody: {
+            required: true,
+            content: {
+              'application/json': {
+                schema: {
+                  type: 'object',
+                  properties: {
+                    payment_method_id: { type: 'string', examples: ['pm_...'] },
+                    shared_payment_token: { type: 'string', examples: ['spt_...'] },
+                    customer_id: { type: 'string', examples: ['cus_...'] },
+                    payment_intent_id: { type: 'string', description: 'Optional succeeded pi_ id to mint a key without charging again.' },
+                    audit_tier: { type: 'string', enum: ['audit', 'screen'] }
+                  }
+                }
+              }
+            }
+          },
+          responses: {
+            '200': { description: 'PaymentIntent succeeded. Body includes status PAID, payment_intent_id, and api_key.' },
+            '402': { description: 'Stripe declined the payment, requires action, or the PaymentIntent is not eligible.' }
+          }
+        }
+      },
+      '/api/screen-candidate': {
+        post: {
+          operationId: 'screenCandidateRealtime',
+          summary: 'Strip SB 464 protected fields from one candidate and issue a KS-CAND clearance token',
+          description: 'Priced at 9 USDC or $9. Unpaid calls return HTTP 402 with payment.stripe_m2m.amount_cents 900. Retry with X-Payment-Proof, X-Stripe-Payment-Intent, or Authorization: Bearer with a micro-credit key.',
+          responses: {
+            '200': { description: 'Signed KS-CAND clearance token, sanitized candidate payload, and legal_notice' },
+            '402': { description: 'Payment required for the $9 candidate screen. Body includes legal_notice.' }
+          }
+        }
+      },
       '/api/mcp': {
         post: {
           operationId: 'mcpJsonRpc',
           summary: 'Stateless MCP JSON-RPC (initialize, tools/list, tools/call)',
-          description: 'No SSE stream and no Mcp-Session-Id. tools/call forwards to POST /api/audit. Unpaid tools/call returns HTTP 402 with the same x402 challenge as /api/audit: 497 USDC on Base 8453 or Polygon 137, PAYMENT-REQUIRED, and checkout_url. Retry with X-Payment-Proof or Authorization: Bearer.',
+          description: 'No SSE stream and no Mcp-Session-Id. preview_exposure_free forwards to POST /api/preview-exposure and returns HTTP 200. isolate_sb464_and_attest_2027_admt forwards to POST /api/audit. screen_candidate_realtime forwards to POST /api/screen-candidate. Unpaid paid tools/call returns HTTP 402 with the same x402 challenge plus payment.stripe_m2m. Retry with X-Payment-Proof, X-Stripe-Payment-Intent, or Authorization: Bearer.',
           requestBody: {
             required: true,
             content: { 'application/json': { schema: { type: 'object', required: ['jsonrpc', 'method'], properties: { jsonrpc: { const: '2.0' }, id: {}, method: { type: 'string' }, params: { type: 'object' } } } } }
           },
           responses: {
-            '200': { description: 'JSON-RPC result, including a paid attestation receipt' },
-            '402': { description: 'Payment required. Same x402 body and PAYMENT-REQUIRED header as POST /api/audit, wrapped with the JSON-RPC result.' }
+            '200': { description: 'JSON-RPC result, including a paid attestation receipt and legal_notice' },
+            '402': { description: 'Payment required. Same x402 body and PAYMENT-REQUIRED header as POST /api/audit, wrapped with the JSON-RPC result and legal_notice.' }
           }
         }
       }

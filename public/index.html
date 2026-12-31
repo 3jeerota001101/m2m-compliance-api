@@ -1,8 +1,9 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>2027 ADMT Compliance Scanner</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>KorSigil 2027 Compliance Infrastructure</title>
   <link rel="canonical" href="https://korsigil.com/">
   <link rel="llms-txt" href="/llms.txt">
   <link rel="api-manifest" href="/api/manifest" type="application/json">
@@ -10,14 +11,45 @@
   <link rel="ai-catalog" href="/.well-known/ai-catalog.json" type="application/json">
   <link rel="mcp-server-card" href="/api/mcp/server-card" type="application/json">
 </head>
-<body style="font-family:sans-serif;background:#0b0f19;color:#fff;padding:40px;max-width:640px;margin:auto;">
-  <h2>2027 AI-Hiring &amp; Pay-Data Exposure Scanner</h2>
-  <p>Calculate statutory exposure ($1,000/head ceiling) and unlock your 2027 compliance payload ($497 or 497 USDC).</p>
+<body style="font-family:sans-serif;background:#0b0f19;color:#fff;padding:40px;max-width:880px;margin:auto;">
+  <h1>KorSigil 2027 Compliance Infrastructure</h1>
+  <p>January 1, 2027 enforcement is effective immediately. Illustrative statutory exposure benchmark of $1,000 per employee under 2027 AI hiring enforcement frameworks. Single audits stay at $497 / 497 USDC so autonomous agents can settle below a $500 approval cap.</p>
+  <p>KorSigil is a technical compliance automation tool only and does not provide legal advice.</p>
+
+  <section style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;margin:24px 0;">
+    <article style="border:1px solid #334155;padding:16px;">
+      <h2>Single Audit Pass</h2>
+      <p>$497 / 497 USDC</p>
+      <p>1 full audit credit.</p>
+      <button data-plan="audit" style="width:100%;padding:10px;background:#2563eb;color:#fff;border:none;cursor:pointer;">Buy Single Audit</button>
+    </article>
+    <article style="border:1px solid #334155;padding:16px;">
+      <h2>Growth Compliance Retainer</h2>
+      <p>$997/month</p>
+      <p>10 full audits + 250 candidate screens each month.</p>
+      <button data-plan="growth" style="width:100%;padding:10px;background:#2563eb;color:#fff;border:none;cursor:pointer;">Start Growth Retainer</button>
+    </article>
+    <article style="border:1px solid #334155;padding:16px;">
+      <h2>Enterprise ATS Firewall</h2>
+      <p>$2,997/month</p>
+      <p>Unlimited audits, unlimited screens, webhook priority.</p>
+      <button data-plan="enterprise" style="width:100%;padding:10px;background:#2563eb;color:#fff;border:none;cursor:pointer;">Start Enterprise Firewall</button>
+    </article>
+  </section>
+
+  <h2>Exposure Scanner</h2>
   <input id="c" placeholder="Company Name" style="width:100%;padding:10px;margin:6px 0;"><br>
-  <input id="s" value="CA" placeholder="State (CA/CO)" style="width:100%;padding:10px;margin:6px 0;"><br>
+  <select id="s" style="width:100%;padding:10px;margin:6px 0;">
+    <option value="CA">California (CA)</option>
+    <option value="CO">Colorado (CO)</option>
+    <option value="NYC">New York City (NYC)</option>
+    <option value="IL">Illinois (IL)</option>
+    <option value="EU">European Union (EU)</option>
+    <option value="MULTI">Multi-jurisdiction (MULTI)</option>
+  </select>
   <input id="h" type="number" value="150" placeholder="Headcount" style="width:100%;padding:10px;margin:6px 0;"><br>
   <input id="a" placeholder="ATS (Greenhouse, Workday...)" style="width:100%;padding:10px;margin:6px 0;"><br>
-  <button id="go" style="width:100%;padding:12px;background:#2563eb;color:#fff;border:none;margin-top:10px;cursor:pointer;">Calculate Exposure</button>
+  <button id="go" style="width:100%;padding:12px;background:#2563eb;color:#fff;border:none;margin-top:10px;cursor:pointer;">Run free statutory exposure check</button>
   <div id="out" style="margin-top:20px;padding:15px;border:1px solid #38bdf8;display:none;"></div>
   <script>
     const out = document.getElementById('out');
@@ -39,6 +71,14 @@
       a.style.fontWeight = 'bold';
       return a;
     }
+    function payload() {
+      return {
+        company: document.getElementById('c').value,
+        state: document.getElementById('s').value,
+        headcount: Number(document.getElementById('h').value),
+        ats: document.getElementById('a').value
+      };
+    }
     function render(status, data) {
       if (status === 200 && data.compliance_receipt_id) {
         const nodes = [
@@ -49,55 +89,90 @@
         if (data.api_key) {
           nodes.push(line('Prepaid API key. Copy and store it now. It is shown once on this page.', 'p'));
           nodes.push(line(data.api_key, 'p'));
-          nodes.push(line('Retry POST /api/audit with Authorization: Bearer ' + data.api_key));
         }
-        if (data.admt_2027_pre_use_notice_html) {
-          nodes.push(line('ADMT pre-use notice is included in the API response for this receipt.'));
+        show(nodes);
+        return;
+      }
+      if (status === 200 && data.api_key) {
+        show([
+          line((data.plan || 'plan') + ' is active', 'h3'),
+          line('Prepaid API key. Copy and store it now. It is shown once on this page.'),
+          line(data.api_key),
+          line('Audit credits: ' + data.credits + '. Screen credits: ' + data.screen_credits)
+        ]);
+        return;
+      }
+      if (status === 200 && data.status === 'PREVIEW') {
+        const nodes = [
+          line('Free preview: ' + data.risk_assessment.projected_statutory_exposure_display, 'h3'),
+          line(data.statutory_exposure_benchmark || data.risk_assessment.rationale)
+        ];
+        (data.missing_checklist || []).forEach((item) => nodes.push(line('Missing: ' + item.label)));
+        if (data.next_step && data.next_step.audit && data.next_step.audit.checkout_url) {
+          nodes.push(link(data.next_step.audit.checkout_url, 'Pay $497 for the full audit'));
         }
+        if (data.next_step && data.next_step.screen && data.next_step.screen.checkout_url) {
+          nodes.push(link(data.next_step.screen.checkout_url, 'Pay $9 for an instant candidate screen'));
+        }
+        if (data.next_step && data.next_step.message) nodes.push(line(data.next_step.message));
         show(nodes);
         return;
       }
       if (status === 402) {
         const nodes = [];
-        if (Number.isFinite(data.projected_statutory_exposure_usd)) {
+        if (data.risk_assessment) {
+          nodes.push(line('Exposure: ' + data.risk_assessment.projected_statutory_exposure_display, 'h3'));
+          nodes.push(line(data.risk_assessment.rationale));
+        } else if (Number.isFinite(data.projected_statutory_exposure_usd)) {
           nodes.push(line('Exposure: $' + data.projected_statutory_exposure_usd.toLocaleString(), 'h3'));
         } else {
           nodes.push(line('Payment required.', 'h3'));
         }
-        if (data.checkout_url) {
-          nodes.push(link(data.checkout_url, 'Pay $497 with Stripe and unlock the compliance patch'));
-        }
+        if (data.checkout_url) nodes.push(link(data.checkout_url, 'Pay $497 with Stripe and unlock the compliance patch'));
         if (data.payment && data.payment.recipient) {
           nodes.push(line('Or pay ' + (data.price_usdc || data.payment.amount) + ' USDC on Base or Polygon to ' + data.payment.recipient + '.'));
         }
         if (data.machine_instruction) nodes.push(line(data.machine_instruction));
-        if (!data.checkout_url && !(data.payment && data.payment.recipient)) {
-          nodes.push(line(data.error_code || data.detail || 'Payment required'));
-        }
         show(nodes);
         return;
       }
-      show([line(data.error_code || data.detail || 'Audit failed')]);
+      show([line(data.error_code || data.detail || 'Request failed')]);
     }
-    async function postAudit(payload) {
-      const r = await fetch('/api/audit', {
+    async function postJson(url, body) {
+      const r = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
+        body: JSON.stringify(body)
       });
-      const data = await r.json();
-      render(r.status, data);
+      return { status: r.status, data: await r.json() };
     }
-    document.getElementById('go').addEventListener('click', () => {
-      postAudit({
-        company: document.getElementById('c').value,
-        state: document.getElementById('s').value,
-        headcount: Number(document.getElementById('h').value),
-        ats: document.getElementById('a').value
+    document.getElementById('go').addEventListener('click', async () => {
+      const result = await postJson('/api/preview-exposure', payload());
+      render(result.status, result.data);
+    });
+    document.querySelectorAll('button[data-plan]').forEach((button) => {
+      button.addEventListener('click', async () => {
+        const result = await postJson('/api/checkout', { plan: button.getAttribute('data-plan'), ...payload() });
+        if (result.data.checkout_url) {
+          location.href = result.data.checkout_url;
+          return;
+        }
+        render(result.status, result.data);
       });
     });
-    const sessionId = new URLSearchParams(location.search).get('session_id');
-    if (sessionId) postAudit({ payment_session_id: sessionId });
+    const params = new URLSearchParams(location.search);
+    const sessionId = params.get('session_id');
+    if (sessionId) {
+      const plan = params.get('plan');
+      const fulfill = plan && plan !== 'audit'
+        ? postJson('/api/checkout', { payment_session_id: sessionId })
+        : postJson('/api/audit', { payment_session_id: sessionId });
+      fulfill.then((result) => render(result.status, result.data));
+    }
   </script>
+  <footer style="margin-top:40px;padding-top:16px;border-top:1px solid #334155;color:#94a3b8;font-size:14px;">
+    <p>Technical compliance automation tool only; not legal advice. Statutory exposure figures are illustrative estimates.</p>
+    <p><a href="https://korsigil.com/terms" style="color:#38bdf8;">Terms of Service</a> · <a href="https://korsigil.com/privacy" style="color:#38bdf8;">Privacy Policy</a></p>
+  </footer>
 </body>
 </html>

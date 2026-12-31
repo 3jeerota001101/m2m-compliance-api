@@ -2,64 +2,84 @@ const https = require('https');
 const { redis, assertStoreConfig } = require('../lib/kv');
 
 const DRY_RUN = process.argv.includes('--dry-run') || process.env.DRY_RUN === '1';
-const ENABLE_GITHUB_ISSUES = String(process.env.ENABLE_GITHUB_ISSUES || '').toLowerCase() === 'true';
 const GITHUB_TOKEN = String(process.env.GITHUB_TOKEN || process.env.GH_PAT || process.env.GITHUB_PAT || '').trim();
 const RESEND_KEY = String(process.env.RESEND_API_KEY || '').trim();
 const SENDER_EMAIL = ['compliance', ['korsigil', 'com'].join('.')].join('@');
 const GH_HOST = ['api', 'github', 'com'].join('.');
 const RS_HOST = ['api', 'resend', 'com'].join('.');
 const SCANNER_URL = 'https://korsigil.com';
-const LLMS_URL = SCANNER_URL + '/llms.txt';
-const MCP_URL = SCANNER_URL + '/api/mcp';
+const PREVIEW_URL = SCANNER_URL + '/api/preview-exposure';
+const SCREEN_URL = SCANNER_URL + '/api/screen-candidate';
 const AUDIT_URL = SCANNER_URL + '/api/audit';
-const MANIFEST_URL = SCANNER_URL + '/api/manifest';
-const CATALOG_URL = SCANNER_URL + '/.well-known/ai-catalog.json';
-const MCP_CLIENT_CONFIG = JSON.stringify({
-  mcpServers: {
-    korsigil: { url: MCP_URL }
-  }
-}, null, 2);
+const MCP_URL = SCANNER_URL + '/api/mcp';
+const TERMS_URL = SCANNER_URL + '/terms';
+const PRIVACY_URL = SCANNER_URL + '/privacy';
+const OPTOUT_URL = SCANNER_URL + '/api/optout';
+const BUSINESS_MAILING_ADDRESS = String(process.env.BUSINESS_MAILING_ADDRESS || 'KorSigil Compliance Infrastructure, Henderson, NV 89014').trim();
 
 const MAX_EMAILS_PER_RUN = 12;
-const MAX_ISSUES_PER_RUN = 3;
 const SEARCH_PAUSE_MS = 2200;
-const ISSUE_PAUSE_MS = 20000;
-const LOOKBACK_DAYS = 30;
+const BOARD_PAUSE_MS = 350;
+const CONTACT_LOCALPARTS = ['people', 'talent', 'hr', 'legal', 'compliance'];
+const BLOCKED_DOMAINS = new Set([
+  'korsigil.com',
+  'github.com',
+  'greenhouse.io',
+  'lever.co',
+  'ashbyhq.com',
+  'careerpuck.com',
+  'myworkdayjobs.com'
+]);
 
-const SEARCH_QUERIES = [
-  'greenhouse ats',
-  'ashbyhq hiring',
-  'lever ats',
-  'workday recruiting api',
-  'resume-screener OR "resume screening"',
-  'hiring-agent OR "hiring agent"',
-  'mcp greenhouse OR mcp ashby OR mcp lever',
-  'ai resume screener'
+const SEED_BOARDS = [
+  { ats: 'Greenhouse', token: 'airbnb' },
+  { ats: 'Greenhouse', token: 'stripe' },
+  { ats: 'Greenhouse', token: 'discord' },
+  { ats: 'Greenhouse', token: 'robinhood' },
+  { ats: 'Greenhouse', token: 'coinbase' },
+  { ats: 'Greenhouse', token: 'databricks' },
+  { ats: 'Greenhouse', token: 'lyft' },
+  { ats: 'Greenhouse', token: 'pinterest' },
+  { ats: 'Greenhouse', token: 'reddit' },
+  { ats: 'Greenhouse', token: 'dropbox' },
+  { ats: 'Greenhouse', token: 'figma' },
+  { ats: 'Greenhouse', token: 'cloudflare' },
+  { ats: 'Lever', token: 'palantir' },
+  { ats: 'Lever', token: 'spotify' },
+  { ats: 'Lever', token: 'twitch' },
+  { ats: 'Ashby', token: 'notion' },
+  { ats: 'Ashby', token: 'linear' },
+  { ats: 'Ashby', token: 'ramp' },
+  { ats: 'Ashby', token: 'openai' }
 ];
 
-const HIRING_RE = /greenhouse|ashby|lever|workday|resume[- ]?screen|hiring[- ]?agent|applicant tracking|\bats\b|recruit/i;
-const CA_CO_RE = /california|\bca\b|san francisco|los angeles|san diego|palo alto|san jose|colorado|\bco\b|denver|boulder/i;
-const US_RE = /united states|\busa\b|\bus\b|california|colorado|new york|texas|washington|illinois|massachusetts/i;
-const BLOCKED_OWNERS = new Set(['korsigil', 'm2m-compliance-api']);
+const DISCOVERY_QUERIES = [
+  '"boards.greenhouse.io" California hiring',
+  '"boards.greenhouse.io" Colorado OR Denver hiring',
+  '"jobs.lever.co" California hiring',
+  '"jobs.lever.co" Colorado OR Denver hiring',
+  '"jobs.ashbyhq.com" California hiring',
+  '"jobs.ashbyhq.com" Colorado OR Denver hiring'
+];
+
+const CA_RE = /california|\bca\b|san francisco|los angeles|san diego|palo alto|san jose|oakland|sacramento|irvine|mountain view|sunnyvale|santa clara|menlo park|redwood city|south san francisco/i;
+const CO_RE = /colorado|\bco\b|denver|boulder|aurora|fort collins|colorado springs/i;
+const NON_US_RE = /germany|singapore|india|united kingdom|\buk\b|london|canada|toronto|ireland|japan|australia|france|netherlands|brazil|mexico/i;
 
 const stats = {
   queries: 0,
-  repos_seen: 0,
-  prioritized: 0,
+  boards_seen: 0,
+  ca_co_matches: 0,
   skipped_dedup: 0,
+  skipped_optout: 0,
   skipped_no_channel: 0,
   emails_sent: 0,
-  issues_opened: 0,
   dry_run_matches: 0,
   errors: 0
 };
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function sinceDate() {
-  return new Date(Date.now() - LOOKBACK_DAYS * 24 * 3600 * 1000).toISOString().slice(0, 10);
 }
 
 function requestJson({ hostname, path, method = 'GET', headers = {}, body }) {
@@ -70,30 +90,25 @@ function requestJson({ hostname, path, method = 'GET', headers = {}, body }) {
       res.on('end', () => {
         let json = {};
         try { json = data ? JSON.parse(data) : {}; } catch { json = { raw: data }; }
-        resolve({ status: res.statusCode || 0, headers: res.headers, json });
+        resolve({ status: res.statusCode || 0, headers: res.headers, json, raw: data });
       });
     });
-    req.on('error', (err) => resolve({ status: 0, headers: {}, json: { message: err.message } }));
+    req.on('error', (err) => resolve({ status: 0, headers: {}, json: { message: err.message }, raw: '' }));
     if (body) req.write(body);
     req.end();
   });
 }
 
-async function github(path, { method = 'GET', body } = {}) {
+async function github(path) {
   const headers = {
-    'User-Agent': 'KorSigil-Hiring-Pipeline-Scanner',
+    'User-Agent': 'KorSigil-CACO-Buyer-Scanner',
     Accept: 'application/vnd.github+json',
     'X-GitHub-Api-Version': '2022-11-28'
   };
   if (GITHUB_TOKEN) headers.Authorization = `Bearer ${GITHUB_TOKEN}`;
-  if (body) {
-    headers['Content-Type'] = 'application/json';
-    headers['Content-Length'] = Buffer.byteLength(body);
-  }
-  const res = await requestJson({ hostname: GH_HOST, path, method, headers, body });
-  const remaining = res.headers['x-ratelimit-remaining'];
+  const res = await requestJson({ hostname: GH_HOST, path, headers });
   if (res.status === 403 || res.status === 429) {
-    console.log(`[github ${res.status}] rate limited remaining=${remaining || 'n/a'} path=${path}`);
+    console.log(`[github ${res.status}] rate limited path=${path}`);
     stats.errors += 1;
   } else if (res.status >= 400) {
     console.log(`[github ${res.status}] ${path} ${res.json.message || ''}`);
@@ -111,76 +126,280 @@ function redisConfigured() {
   }
 }
 
-function targetKey(target) {
-  return String(target || '').trim().toLowerCase().replace(/[^a-z0-9._:/-]+/g, '-');
+function domainKey(domain) {
+  return String(domain || '').trim().toLowerCase().replace(/[^a-z0-9.-]+/g, '');
 }
 
-async function alreadySent(target) {
+async function alreadySent(domain) {
   if (!redisConfigured()) return false;
-  const data = await redis(['GET', `outreach:sent:${targetKey(target)}`]);
+  const data = await redis(['GET', `outreach:sent:${domainKey(domain)}`]);
   return Boolean(data.result);
 }
 
-async function markSent(target, meta) {
+async function markSent(domain, meta) {
   if (DRY_RUN || !redisConfigured()) return;
-  await redis(['SET', `outreach:sent:${targetKey(target)}`, JSON.stringify({
+  await redis(['SET', `outreach:sent:${domainKey(domain)}`, JSON.stringify({
     at: new Date().toISOString(),
     ...meta
   })]);
 }
 
-function exposureBreakdown(headcount) {
-  const heads = Math.max(Number(headcount) || 150, 1);
+function optoutKey(email) {
+  return `optout:${String(email || '').trim().toLowerCase()}`;
+}
+
+async function isOptedOut(email) {
+  if (!email || !redisConfigured()) return false;
+  const data = await redis(['GET', optoutKey(email)]);
+  return Boolean(data.result);
+}
+
+function boardId(ats, token) {
+  return `${String(ats).toLowerCase()}:${String(token).toLowerCase()}`;
+}
+
+function extractBoards(text) {
+  const found = [];
+  const blob = String(text || '');
+  const patterns = [
+    { ats: 'Greenhouse', re: /(?:boards(?:-api)?\.greenhouse\.io\/(?:v1\/boards\/)?|job-boards\.greenhouse\.io\/)([a-z0-9_-]+)/gi },
+    { ats: 'Lever', re: /(?:jobs|api)\.lever\.co\/(?:v0\/postings\/)?([a-z0-9_-]+)/gi },
+    { ats: 'Ashby', re: /(?:jobs\.ashbyhq\.com|api\.ashbyhq\.com\/posting-api\/job-board)\/([a-z0-9_-]+)/gi }
+  ];
+  for (const pattern of patterns) {
+    let match;
+    while ((match = pattern.re.exec(blob))) {
+      const token = String(match[1] || '').toLowerCase();
+      if (!token || ['embed', 'v1', 'v0', 'jobs', 'job', 'api'].includes(token)) continue;
+      found.push({ ats: pattern.ats, token });
+    }
+  }
+  return found;
+}
+
+function locationBlob(parts) {
+  return parts.filter(Boolean).join(' | ');
+}
+
+function classifyLocation(text) {
+  const blob = String(text || '');
+  const ca = CA_RE.test(blob);
+  const co = CO_RE.test(blob);
+  if (!ca && !co && NON_US_RE.test(blob) && !/united states|\busa\b|\bus\b/i.test(blob)) {
+    return { ca: false, co: false };
+  }
+  return { ca, co };
+}
+
+function domainFromUrl(url) {
+  try {
+    const host = new URL(url).hostname.toLowerCase().replace(/^www\./, '');
+    if (!host || BLOCKED_DOMAINS.has(host) || host.endsWith('.greenhouse.io') || host.endsWith('.lever.co') || host.endsWith('.ashbyhq.com')) {
+      return '';
+    }
+    const parts = host.split('.');
+    if (parts.length >= 2) return parts.slice(-2).join('.');
+    return host;
+  } catch (_) {
+    return '';
+  }
+}
+
+function inferDomain(token, urls) {
+  const slug = String(token || '').toLowerCase().replace(/[^a-z0-9-]/g, '');
+  const tokenDomain = slug ? `${slug}.com` : '';
+  for (const url of urls) {
+    let domain = domainFromUrl(url);
+    if (!domain) continue;
+    if (domain.startsWith('careers.') || domain.startsWith('jobs.')) domain = domain.split('.').slice(1).join('.');
+    if (slug && domain.startsWith(slug) && domain !== tokenDomain) return tokenDomain;
+    if (BLOCKED_DOMAINS.has(domain)) continue;
+    if (slug && !domain.includes(slug) && tokenDomain) return tokenDomain;
+    return domain;
+  }
+  return tokenDomain;
+}
+
+function displayCompany(name, token) {
+  const raw = String(name || token || '').trim();
+  if (!raw) return token;
+  if (raw === raw.toLowerCase()) return raw.charAt(0).toUpperCase() + raw.slice(1);
+  return raw;
+}
+
+function estimateHeadcount(openRoles) {
+  const roles = Math.max(Number(openRoles) || 0, 1);
+  return Math.min(Math.max(roles * 8, 25), 20000);
+}
+
+function exposureFor(headcount) {
+  const estimated_headcount = Math.max(Number(headcount) || 1, 1);
   return {
-    headcount: heads,
-    statutory_ceiling_usd_per_employee: 1000,
-    projected_statutory_exposure_usd: heads * 1000,
-    ca_ccpa_admt: 'January 1, 2027 CCPA ADMT pre-use notice and opt-out disclosure',
-    sb464: 'SB 464 demographic isolation before ATS scoring',
-    remediation_usd: 497,
-    price_usdc: 497
+    estimated_headcount,
+    illustrative_benchmark_usd_per_employee: 1000,
+    projected_statutory_exposure_usd: estimated_headcount * 1000
   };
 }
 
-function settlementCurl() {
-  return [
-    `curl -sS -D - -X POST ${AUDIT_URL} \\`,
-    '  -H "Content-Type: application/json" \\',
-    '  -d "{\\"company\\":\\"Acme Tech Inc\\",\\"state\\":\\"CA\\",\\"headcount\\":150,\\"ats\\":\\"Greenhouse\\"}"',
-    '',
-    '# After paying 497 USDC on Base (8453) or Polygon (137), retry with:',
-    `curl -sS -X POST ${AUDIT_URL} \\`,
-    '  -H "Content-Type: application/json" \\',
-    '  -H "X-Payment-Proof: <tx_hash>" \\',
-    '  -d "{\\"company\\":\\"Acme Tech Inc\\",\\"state\\":\\"CA\\",\\"headcount\\":150,\\"ats\\":\\"Greenhouse\\"}"'
-  ].join('\n');
+async function fetchGreenhouse(token) {
+  const jobsRes = await requestJson({
+    hostname: 'boards-api.greenhouse.io',
+    path: `/v1/boards/${encodeURIComponent(token)}/jobs`,
+    headers: { Accept: 'application/json', 'User-Agent': 'KorSigil-CACO-Buyer-Scanner' }
+  });
+  if (jobsRes.status !== 200 || !Array.isArray(jobsRes.json.jobs)) return null;
+  const boardRes = await requestJson({
+    hostname: 'boards-api.greenhouse.io',
+    path: `/v1/boards/${encodeURIComponent(token)}`,
+    headers: { Accept: 'application/json', 'User-Agent': 'KorSigil-CACO-Buyer-Scanner' }
+  });
+  const jobs = jobsRes.json.jobs;
+  const urls = jobs.map((job) => job.absolute_url).filter(Boolean);
+  let ca = 0;
+  let co = 0;
+  for (const job of jobs) {
+    const loc = classifyLocation(locationBlob([job.location && job.location.name, job.company_name]));
+    if (loc.ca) ca += 1;
+    if (loc.co) co += 1;
+  }
+  return {
+    ats: 'Greenhouse',
+    token,
+    company: (boardRes.json && boardRes.json.name) || (jobs[0] && jobs[0].company_name) || token,
+    domain: inferDomain(token, urls),
+    open_roles: jobs.length,
+    ca_roles: ca,
+    co_roles: co
+  };
+}
+
+async function fetchLever(token) {
+  const res = await requestJson({
+    hostname: 'api.lever.co',
+    path: `/v0/postings/${encodeURIComponent(token)}?mode=json`,
+    headers: { Accept: 'application/json', 'User-Agent': 'KorSigil-CACO-Buyer-Scanner' }
+  });
+  if (res.status !== 200 || !Array.isArray(res.json)) return null;
+  const jobs = res.json;
+  const urls = jobs.map((job) => job.hostedUrl || job.applyUrl).filter(Boolean);
+  let ca = 0;
+  let co = 0;
+  for (const job of jobs) {
+    const locations = [job.categories && job.categories.location, ...((job.categories && job.categories.allLocations) || []), job.country];
+    const loc = classifyLocation(locationBlob(locations));
+    if (loc.ca) ca += 1;
+    if (loc.co) co += 1;
+  }
+  return {
+    ats: 'Lever',
+    token,
+    company: displayCompany(token, token),
+    domain: inferDomain(token, urls),
+    open_roles: jobs.length,
+    ca_roles: ca,
+    co_roles: co
+  };
+}
+
+async function fetchAshby(token) {
+  const res = await requestJson({
+    hostname: 'api.ashbyhq.com',
+    path: `/posting-api/job-board/${encodeURIComponent(token)}`,
+    headers: { Accept: 'application/json', 'User-Agent': 'KorSigil-CACO-Buyer-Scanner' }
+  });
+  if (res.status !== 200 || !Array.isArray(res.json.jobs)) return null;
+  const jobs = res.json.jobs.filter((job) => job.isListed !== false);
+  const urls = jobs.map((job) => job.jobUrl || job.applyUrl).filter(Boolean);
+  let ca = 0;
+  let co = 0;
+  for (const job of jobs) {
+    const address = job.address && job.address.postalAddress ? job.address.postalAddress : {};
+    const secondary = (job.secondaryLocations || []).map((item) => item.location || item).join(' ');
+    const loc = classifyLocation(locationBlob([
+      job.location,
+      address.addressRegion,
+      address.addressLocality,
+      address.addressCountry,
+      secondary
+    ]));
+    if (loc.ca) ca += 1;
+    if (loc.co) co += 1;
+  }
+  return {
+    ats: 'Ashby',
+    token,
+    company: displayCompany(token, token),
+    domain: inferDomain(token, urls),
+    open_roles: jobs.length,
+    ca_roles: ca,
+    co_roles: co
+  };
+}
+
+async function fetchBoard(board) {
+  if (board.ats === 'Greenhouse') return fetchGreenhouse(board.token);
+  if (board.ats === 'Lever') return fetchLever(board.token);
+  if (board.ats === 'Ashby') return fetchAshby(board.token);
+  return null;
+}
+
+async function discoverBoards() {
+  const found = new Map();
+  for (const seed of SEED_BOARDS) found.set(boardId(seed.ats, seed.token), seed);
+
+  for (const query of DISCOVERY_QUERIES) {
+    stats.queries += 1;
+    const repos = await github(`/search/repositories?q=${encodeURIComponent(query)}&sort=updated&order=desc&per_page=10`);
+    for (const repo of repos.json.items || []) {
+      for (const board of extractBoards([repo.html_url, repo.description, repo.homepage].join(' '))) {
+        found.set(boardId(board.ats, board.token), board);
+      }
+    }
+    await sleep(SEARCH_PAUSE_MS);
+
+    if (GITHUB_TOKEN) {
+      stats.queries += 1;
+      const code = await github(`/search/code?q=${encodeURIComponent(query)}&per_page=10`);
+      for (const item of code.json.items || []) {
+        const blob = [item.html_url, item.path, item.repository && item.repository.description, item.repository && item.repository.homepage].join(' ');
+        for (const board of extractBoards(blob)) found.set(boardId(board.ats, board.token), board);
+      }
+      await sleep(SEARCH_PAUSE_MS);
+    }
+  }
+  stats.boards_seen = found.size;
+  return [...found.values()];
+}
+
+function footprintLabel(target) {
+  const parts = [];
+  if (target.ca_roles) parts.push(`${target.ca_roles} California`);
+  if (target.co_roles) parts.push(`${target.co_roles} Colorado`);
+  return parts.join(' and ') || 'CA/CO';
 }
 
 function outreachText(target) {
-  const exposure = exposureBreakdown(target.headcount);
+  const exposure = exposureFor(target.estimated_headcount);
   return [
-    `KorSigil 2027 ADMT / SB 464 integration notice for ${target.name}`,
+    `KorSigil 2027 hiring-compliance alert for ${target.company}`,
     '',
-    'Statutory exposure',
-    `- Headcount basis: ${exposure.headcount}`,
-    `- Ceiling: $${exposure.statutory_ceiling_usd_per_employee.toLocaleString()} per employee`,
-    `- Projected CA CCPA ADMT + SB 464 exposure: $${exposure.projected_statutory_exposure_usd.toLocaleString()}`,
-    `- ${exposure.ca_ccpa_admt}`,
-    `- ${exposure.sb464}`,
-    `- Runtime remediation: $${exposure.remediation_usd} or ${exposure.price_usdc} USDC`,
+    `${target.company} is actively hiring on ${target.ats} with ${target.open_roles} live open roles, including ${footprintLabel(target)} roles.`,
+    `Estimated headcount basis: ${exposure.estimated_headcount} (derived from live CA/CO hiring footprint).`,
+    `Illustrative statutory exposure benchmark of $1,000 per employee under 2027 AI hiring enforcement frameworks.`,
+    `Projected illustrative CA/CO exposure: $${exposure.projected_statutory_exposure_usd.toLocaleString()}.`,
     '',
-    'MCP client config',
-    MCP_CLIENT_CONFIG,
+    `Run a free statutory exposure check: ${SCANNER_URL}`,
+    `Free preview API: POST ${PREVIEW_URL}`,
     '',
-    'x402 autonomous settlement',
-    `POST ${AUDIT_URL} returns HTTP 402 with 497 USDC on Base chain 8453 or Polygon chain 137.`,
-    'Pay payment.recipient, wait for confirmations, then retry with header X-Payment-Proof: <tx_hash>.',
-    settlementCurl(),
+    'Paid options after the free preview:',
+    `- $9 instant candidate screen: POST ${SCREEN_URL}`,
+    `- $497 full audit: POST ${AUDIT_URL} or MCP ${MCP_URL}`,
     '',
-    `Discovery: ${LLMS_URL}`,
-    `OpenAPI: ${MANIFEST_URL}`,
-    `AI Catalog: ${CATALOG_URL}`,
-    `MCP: ${MCP_URL}`
+    'This is a commercial message from KorSigil. Technical compliance automation tool only; not legal advice.',
+    `Terms: ${TERMS_URL}`,
+    `Privacy: ${PRIVACY_URL}`,
+    `Mailing address: ${BUSINESS_MAILING_ADDRESS}`,
+    `To opt out of future KorSigil outreach, reply UNSUBSCRIBE or visit ${OPTOUT_URL}?email=${encodeURIComponent(target.email || '')}`
   ].join('\n');
 }
 
@@ -189,65 +408,24 @@ function outreachHtml(target) {
   return `<pre style="font-family:ui-monospace,Consolas,monospace;white-space:pre-wrap">${text}</pre>`;
 }
 
-function scoreTarget(repo, owner) {
-  const blob = [
-    repo.full_name,
-    repo.description,
-    repo.language,
-    (repo.topics || []).join(' '),
-    owner && owner.location,
-    owner && owner.bio,
-    owner && owner.company
-  ].join(' ');
-  let score = 0;
-  if (HIRING_RE.test(blob)) score += 8;
-  if (CA_CO_RE.test(blob)) score += 12;
-  else if (US_RE.test(blob)) score += 4;
-  if (repo.pushed_at && Date.now() - Date.parse(repo.pushed_at) <= LOOKBACK_DAYS * 86400000) score += 3;
-  if ((repo.stargazers_count || 0) >= 5) score += 1;
-  return score;
-}
-
-function publicEmail(owner) {
-  const email = String((owner && owner.email) || '').trim().toLowerCase();
-  if (!email || !email.includes('@')) return '';
-  if (/noreply|no-reply|github\.com$/i.test(email)) return '';
-  return email;
-}
-
-async function collectRepos() {
-  const found = new Map();
-  const pushed = sinceDate();
-  for (const query of SEARCH_QUERIES) {
-    stats.queries += 1;
-    const q = encodeURIComponent(`${query} pushed:>${pushed}`);
-    const repos = await github(`/search/repositories?q=${q}&sort=updated&order=desc&per_page=15`);
-    for (const repo of repos.json.items || []) {
-      if (!repo.full_name || found.has(repo.full_name)) continue;
-      found.set(repo.full_name, repo);
+async function pickContact(domain) {
+  for (const local of CONTACT_LOCALPARTS) {
+    const email = `${local}@${domain}`;
+    if (await isOptedOut(email)) {
+      console.log(`[optout] ${email}`);
+      stats.skipped_optout += 1;
+      continue;
     }
-    await sleep(SEARCH_PAUSE_MS);
-
-    if (GITHUB_TOKEN) {
-      stats.queries += 1;
-      const code = await github(`/search/code?q=${encodeURIComponent(query)}&per_page=10`);
-      for (const item of code.json.items || []) {
-        const repo = item.repository;
-        if (!repo || !repo.full_name || found.has(repo.full_name)) continue;
-        found.set(repo.full_name, repo);
-      }
-      await sleep(SEARCH_PAUSE_MS);
-    }
+    return email;
   }
-  stats.repos_seen = found.size;
-  return [...found.values()];
+  return '';
 }
 
 async function sendEmail(target) {
-  const exposure = exposureBreakdown(target.headcount);
-  const subject = `KorSigil MCP/x402: 2027 ADMT + SB 464 gate for ${target.name} ($${exposure.projected_statutory_exposure_usd.toLocaleString()} exposure)`;
+  const exposure = exposureFor(target.estimated_headcount);
+  const subject = `KorSigil: ${target.company} ${target.ats} CA/CO hiring exposure check (illustrative $${exposure.projected_statutory_exposure_usd.toLocaleString()})`;
   if (DRY_RUN) {
-    console.log(`[dry-run] email ${target.email} repo=${target.repo}`);
+    console.log(`[dry-run] email ${target.email} domain=${target.domain} ats=${target.ats}`);
     console.log(outreachText(target));
     stats.dry_run_matches += 1;
     return true;
@@ -257,7 +435,10 @@ async function sendEmail(target) {
     to: [target.email],
     subject,
     html: outreachHtml(target),
-    text: outreachText(target)
+    text: outreachText(target),
+    headers: {
+      'List-Unsubscribe': `<${OPTOUT_URL}?email=${encodeURIComponent(target.email)}>`
+    }
   });
   const res = await requestJson({
     hostname: RS_HOST,
@@ -275,122 +456,70 @@ async function sendEmail(target) {
     stats.errors += 1;
     return false;
   }
-  console.log(`[email ${res.status}] ${target.email} ${target.repo}`);
+  console.log(`[email ${res.status}] ${target.email} ${target.domain}`);
   stats.emails_sent += 1;
   return true;
 }
 
-async function openIssue(target) {
-  if (!ENABLE_GITHUB_ISSUES) return false;
-  if (stats.issues_opened >= MAX_ISSUES_PER_RUN) return false;
-  if (!GITHUB_TOKEN) {
-    console.log('[issues] ENABLE_GITHUB_ISSUES=true but no GitHub token is set');
-    return false;
-  }
-  const title = 'KorSigil MCP integration: 2027 ADMT pre-use notice and SB 464 isolation';
-  const body = outreachText(target);
-  if (DRY_RUN) {
-    console.log(`[dry-run] would open issue on ${target.repo}`);
-    stats.dry_run_matches += 1;
-    return true;
-  }
-  const res = await github(`/repos/${target.repo}/issues`, {
-    method: 'POST',
-    body: JSON.stringify({ title, body })
-  });
-  if (res.status !== 201) {
-    console.log(`[issue ${res.status}] ${target.repo} ${res.json.message || ''}`);
-    stats.errors += 1;
-    return false;
-  }
-  console.log(`[issue 201] ${target.repo} ${res.json.html_url || ''}`);
-  stats.issues_opened += 1;
-  await sleep(ISSUE_PAUSE_MS);
-  return true;
-}
-
 async function run() {
-  console.log(`[${new Date().toISOString()}] KorSigil AI recruiting / ATS scanner`);
-  console.log(`dry-run=${DRY_RUN} issues=${ENABLE_GITHUB_ISSUES} lookback_days=${LOOKBACK_DAYS}`);
+  console.log(`[${new Date().toISOString()}] KorSigil CA/CO HR and ATS buyer scanner`);
+  console.log(`dry-run=${DRY_RUN}`);
   console.log(`secrets: github_token=${Boolean(GITHUB_TOKEN)} resend=${Boolean(RESEND_KEY)} redis=${redisConfigured()}`);
-  console.log(`MCP: ${MCP_URL}`);
-  console.log(`Audit: ${AUDIT_URL}`);
+  console.log(`Preview: ${SCANNER_URL}`);
 
-  if (!GITHUB_TOKEN) {
-    console.log('GITHUB_TOKEN is missing. Unauthenticated GitHub search is limited to 60 req/hr; set GITHUB_TOKEN for 5,000 req/hr.');
-  }
-  if (!DRY_RUN && !RESEND_KEY && !ENABLE_GITHUB_ISSUES) {
+  if (!DRY_RUN && !RESEND_KEY) {
     throw new Error('RESEND_API_KEY is missing. Set the secret or run with --dry-run.');
   }
   if (!DRY_RUN && !redisConfigured()) {
-    throw new Error('Upstash Redis is required for live runs so outreach:sent:<target> can prevent duplicate contact.');
+    throw new Error('Upstash Redis is required for live runs so outreach:sent:<domain> can prevent duplicate contact.');
   }
   if (DRY_RUN && !redisConfigured()) {
     console.log('Redis is unset. Dry-run will continue without outreach:sent lookups.');
   }
 
-  const repos = await collectRepos();
-  const ranked = [];
-  let ownerLookupsOpen = true;
-  for (const repo of repos) {
-    const ownerLogin = repo.owner && repo.owner.login;
-    if (!ownerLogin || BLOCKED_OWNERS.has(ownerLogin.toLowerCase())) continue;
-    let owner = repo.owner || {};
-    if (ownerLookupsOpen) {
-      const ownerRes = await github(`/users/${encodeURIComponent(ownerLogin)}`);
-      if (ownerRes.status === 403 || ownerRes.status === 429) {
-        ownerLookupsOpen = false;
-        console.log('GitHub owner lookups paused after rate limiting; ranking remaining repos from repository metadata.');
-      } else if (ownerRes.status === 200) {
-        owner = ownerRes.json || owner;
-      }
-      await sleep(250);
-    }
-    const score = scoreTarget(repo, owner);
-    if (score < 8) continue;
-    ranked.push({ repo, owner, score });
+  const boards = await discoverBoards();
+  const matches = [];
+  for (const board of boards) {
+    const live = await fetchBoard(board);
+    await sleep(BOARD_PAUSE_MS);
+    if (!live) continue;
+    const caCoRoles = live.ca_roles + live.co_roles;
+    if (caCoRoles < 1) continue;
+    if (!live.domain || BLOCKED_DOMAINS.has(live.domain)) continue;
+    live.ca_co_roles = caCoRoles;
+    live.estimated_headcount = estimateHeadcount(caCoRoles);
+    live.projected_statutory_exposure_usd = live.estimated_headcount * 1000;
+    matches.push(live);
   }
-  ranked.sort((a, b) => b.score - a.score);
-  stats.prioritized = ranked.length;
-  console.log(`ranked targets: ${ranked.length}`);
+  matches.sort((a, b) => b.ca_co_roles - a.ca_co_roles);
+  stats.ca_co_matches = matches.length;
+  console.log(`CA/CO hiring companies: ${matches.length}`);
 
-  for (const item of ranked) {
-    if (stats.emails_sent + stats.issues_opened + stats.dry_run_matches >= MAX_EMAILS_PER_RUN + (ENABLE_GITHUB_ISSUES ? MAX_ISSUES_PER_RUN : 0)) {
-      break;
-    }
-    const repoName = item.repo.full_name;
-    const orgName = item.owner.login;
-    const dedupId = item.owner.type === 'Organization' ? orgName : repoName;
-    if (await alreadySent(dedupId) || await alreadySent(repoName)) {
-      console.log(`[dedup] ${dedupId}`);
+  for (const match of matches) {
+    if (stats.emails_sent + stats.dry_run_matches >= MAX_EMAILS_PER_RUN) break;
+    if (await alreadySent(match.domain)) {
+      console.log(`[dedup] ${match.domain}`);
       stats.skipped_dedup += 1;
       continue;
     }
-
-    const target = {
-      name: item.owner.name || item.repo.full_name,
-      repo: repoName,
-      email: publicEmail(item.owner),
-      headcount: 150,
-      score: item.score,
-      location: item.owner.location || ''
-    };
-    console.log(`Match: ${target.repo} score=${target.score} location=${target.location || 'n/a'} email=${target.email || 'none'}`);
-
-    let contacted = false;
-    if (target.email && (DRY_RUN || RESEND_KEY) && stats.emails_sent < MAX_EMAILS_PER_RUN) {
-      contacted = await sendEmail(target) || contacted;
-    }
-    if (ENABLE_GITHUB_ISSUES) {
-      contacted = await openIssue(target) || contacted;
-    }
-    if (!contacted) {
-      console.log(`[skip] ${target.repo} has no public engineering email${ENABLE_GITHUB_ISSUES ? '' : ' and GitHub issues are disabled'}`);
+    const email = await pickContact(match.domain);
+    if (!email) {
+      console.log(`[skip] ${match.domain} has no available People/Talent/Compliance contact`);
       stats.skipped_no_channel += 1;
       continue;
     }
-    await markSent(dedupId, { repo: repoName, channel: target.email ? 'email' : 'issue' });
-    if (dedupId !== repoName) await markSent(repoName, { repo: repoName });
+    const target = { ...match, email };
+    console.log(`Match: ${target.company} ats=${target.ats} domain=${target.domain} open_roles=${target.open_roles} ca=${target.ca_roles} co=${target.co_roles} estimated_headcount=${target.estimated_headcount} exposure=$${target.projected_statutory_exposure_usd} email=${target.email}`);
+    const contacted = await sendEmail(target);
+    if (!contacted) continue;
+    await markSent(match.domain, {
+      company: match.company,
+      ats: match.ats,
+      email,
+      ca_roles: match.ca_roles,
+      co_roles: match.co_roles,
+      estimated_headcount: match.estimated_headcount
+    });
   }
 
   console.log('Scan stats', JSON.stringify(stats));
