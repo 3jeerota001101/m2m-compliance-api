@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "node scripts/test-jurisdiction-controls.js"
+    "test": "node scripts/test-jurisdiction-controls.js && node scripts/test-monitor.js"
   },
   "repository": {
     "type": "git",

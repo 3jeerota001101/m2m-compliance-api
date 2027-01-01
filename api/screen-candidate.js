@@ -24,6 +24,7 @@ const {
 const { stripeM2mChallenge, retrievePaymentIntent, paymentIntentMatchesTier, stripeSecret } = require('../lib/stripe');
 const { riskAssessment } = require('../lib/risk');
 const { withLegalNotice } = require('../lib/legal');
+const { record } = require('../lib/monitor');
 
 function sendJson(res, status, payload, extraHeaders) {
   res.setHeader('Cache-Control', 'private, no-store');
@@ -56,7 +57,8 @@ async function issueClearance(paymentId, sanitizedResult) {
   return saveCandidateClearance(built);
 }
 
-async function send402(res, extra) {
+async function send402(req, res, extra) {
+  await record('challenge_screen', req, 402);
   const requirements = paymentRequirements(screenPriceUsdc());
   const payload = {
     status: 'PAYMENT_REQUIRED',
@@ -134,17 +136,18 @@ module.exports = async (req, res) => {
         return sendJson(res, 401, { status: 'API_KEY_INVALID', error_code: 'API_KEY_INVALID', issuer: ISSUER });
       }
       if (!key.unlimited_screens && key.screens < 1) {
-        return send402(res, { error_code: 'API_KEY_NO_CREDITS', detail: 'API key has no candidate-screen micro-credits remaining.' });
+        return send402(req, res, { error_code: 'API_KEY_NO_CREDITS', detail: 'API key has no candidate-screen micro-credits remaining.' });
       }
       const remaining = await decrementScreenCredit(key.id);
       if (remaining < 0) {
-        return send402(res, { error_code: 'API_KEY_NO_CREDITS', detail: 'API key has no candidate-screen micro-credits remaining.' });
+        return send402(req, res, { error_code: 'API_KEY_NO_CREDITS', detail: 'API key has no candidate-screen micro-credits remaining.' });
       }
       try {
         const record = await issueClearance(`apikey:${key.id}:${crypto.randomUUID()}`, sanitizedResult);
         await consumeLinkedPaymentIntent(key.id);
         const headers = { 'X-Screen-Credits-Remaining': String(remaining) };
         if (key.webhook_priority) headers['X-KorSigil-Priority'] = 'enterprise';
+        await record('settlement_screen', req, 200);
         return sendJson(res, 200, clearanceBody(record, sanitizedResult.sanitized), headers);
       } catch (err) {
         await refundScreenCredit(key.id);
@@ -154,12 +157,12 @@ module.exports = async (req, res) => {
 
     if (stripePi) {
       if (!isPaymentIntentId(stripePi) || !stripeSecret()) {
-        return send402(res, { error_code: 'PAYMENT_INTENT_INVALID', detail: 'X-Stripe-Payment-Intent must be a succeeded Stripe PaymentIntent id.' });
+        return send402(req, res, { error_code: 'PAYMENT_INTENT_INVALID', detail: 'X-Stripe-Payment-Intent must be a succeeded Stripe PaymentIntent id.' });
       }
       const retrieved = await retrievePaymentIntent(stripePi);
       const intent = retrieved.payload;
       if (!retrieved.ok || !paymentIntentMatchesTier(intent, 'screen')) {
-        return send402(res, {
+        return send402(req, res, {
           error_code: 'PAYMENT_NOT_ELIGIBLE',
           detail: 'PaymentIntent must be succeeded, usd, and at least 900 cents for a candidate screen.'
         });
@@ -176,6 +179,7 @@ module.exports = async (req, res) => {
       try {
         await consumeMintedKeyCredit(intent.id, 'screen');
         const record = await issueClearance(`pi:${intent.id}`, sanitizedResult);
+        await record('settlement_screen', req, 200);
         return sendJson(res, 200, clearanceBody(record, sanitizedResult.sanitized), {
           'X-Stripe-Payment-Intent-Accepted': intent.id
         });
@@ -193,7 +197,7 @@ module.exports = async (req, res) => {
         if (err.code === 'CRYPTO_RAIL_UNAVAILABLE' || err.code === 'RPC_UNAVAILABLE') {
           return sendJson(res, 503, { status: err.code, error_code: err.code, issuer: ISSUER });
         }
-        return send402(res, { error_code: err.code || 'PAYMENT_PROOF_INVALID', detail: err.message });
+        return send402(req, res, { error_code: err.code || 'PAYMENT_PROOF_INVALID', detail: err.message });
       }
       const claimed = await claimTxHash(verified.hash);
       if (!claimed) {
@@ -206,6 +210,7 @@ module.exports = async (req, res) => {
       }
       try {
         const record = await issueClearance(`tx:${verified.hash}`, sanitizedResult);
+        await record('settlement_screen', req, 200);
         return sendJson(res, 200, clearanceBody(record, sanitizedResult.sanitized), {
           'X-Payment-Proof-Accepted': verified.hash
         });
@@ -215,7 +220,7 @@ module.exports = async (req, res) => {
       }
     }
 
-    return send402(res);
+    return send402(req, res);
   } catch (err) {
     const code = err.code === 'RECEIPT_STORE_UNAVAILABLE' ? 'RECEIPT_STORE_UNAVAILABLE' : 'CHECKOUT_UNAVAILABLE';
     return sendJson(res, 503, { status: code, error_code: code, issuer: ISSUER });

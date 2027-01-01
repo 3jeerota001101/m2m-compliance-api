@@ -1,4 +1,5 @@
 const { APP_URL } = require('../lib/canonical');
+const { record } = require('../lib/monitor');
 
 const auditRequest = {
   type: 'object',
@@ -77,8 +78,11 @@ const attestationReceipt = {
   }
 };
 
-module.exports = (req, res) => {
+module.exports = async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
+  if (req.method === 'GET' || req.method === 'HEAD') {
+    await record('discovery_manifest', req, 200);
+  }
   res.status(200).json({
     openapi: '3.1.0',
     info: {

@@ -1,5 +1,7 @@
 User-agent: *
 Allow: /
+Disallow: /admin/
+Disallow: /api/admin/
 Sitemap: https://korsigil.com/sitemap.xml
 # LLMs-Txt: https://korsigil.com/llms.txt
 # AI-Catalog: https://korsigil.com/.well-known/ai-catalog.json

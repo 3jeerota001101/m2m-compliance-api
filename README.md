@@ -16,6 +16,7 @@ Autonomous REST API for auditing January 1, 2027 AI-Hiring (ADMT) and Pay-Data p
 - AI Catalog: https://korsigil.com/.well-known/ai-catalog.json
 - Agent plugin: https://korsigil.com/.well-known/ai-plugin.json
 - Discovery: https://korsigil.com/llms.txt
+- Private owner monitor: https://korsigil.com/admin/monitor (admin secret required; counts discovery, preview, unpaid 402, paid settlement, and verify lookups)
 - Legacy host: https://m2m-compliance-api.vercel.app continues to serve the same routes and advertises https://korsigil.com as canonical.
 
 ## Scanner
@@ -34,3 +35,5 @@ If those Price IDs are unset, Checkout creates the prices inline. Enable `checko
 - `KV_REST_API_TOKEN` or `UPSTASH_REDIS_REST_TOKEN` — Upstash Redis REST token. Vercel Marketplace injects `KV_REST_API_TOKEN`. Prefixed names such as `STORAGE_KV_REST_API_TOKEN` are also read.
 
 Paid receipts are stored in Redis. `/api/verify` returns `verified: true` only for a stored paid receipt. Canonical issuer host is `https://korsigil.com`. Optional override: `APP_URL=https://korsigil.com`.
+
+The private monitor stores Redis counters and a short recent-event list for discovery fetches, free previews, unpaid 402 challenges, paid screen and audit settlements, and verify lookups. Events keep method, path, status, time, and a truncated user agent. They do not store applicant records, company payloads, payment proofs, API keys, or receipt ids. Open `https://korsigil.com/admin/monitor` and enter `ADMIN_SECRET`.

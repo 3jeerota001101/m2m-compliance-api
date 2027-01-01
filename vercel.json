@@ -6,16 +6,10 @@
   },
   "rewrites": [
     { "source": "/terms", "destination": "/terms.html" },
-    { "source": "/privacy", "destination": "/privacy.html" }
-  ],
-  "headers": [
-    {
-      "source": "/.well-known/ai-catalog.json",
-      "headers": [
-        { "key": "Content-Type", "value": "application/json; charset=utf-8" },
-        { "key": "Access-Control-Allow-Origin", "value": "*" },
-        { "key": "Cache-Control", "value": "public, max-age=3600" }
-      ]
-    }
+    { "source": "/privacy", "destination": "/privacy.html" },
+    { "source": "/llms.txt", "destination": "/api/llms" },
+    { "source": "/.well-known/ai-catalog.json", "destination": "/api/ai-catalog" },
+    { "source": "/.well-known/ai-plugin.json", "destination": "/api/ai-plugin" },
+    { "source": "/admin/monitor", "destination": "/api/admin/monitor" }
   ]
 }

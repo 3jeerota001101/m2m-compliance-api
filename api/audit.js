@@ -36,6 +36,7 @@ const { evaluateControlGaps, missingChecklist } = require('../lib/controls');
 const { planFromMetadata } = require('../lib/plans');
 const { provisionSubscriptionKey } = require('../lib/payment');
 const { withLegalNotice } = require('../lib/legal');
+const { record } = require('../lib/monitor');
 const PRODUCT = 'korsigil-2027-admt';
 const PRICE_CENTS = 4900;
 
@@ -168,7 +169,8 @@ async function createStripeCheckout(ctx) {
   return payload;
 }
 
-async function send402(res, ctx, extra) {
+async function send402(req, res, ctx, extra) {
+  await record('challenge_audit', req, 402);
   const requirements = paymentRequirements();
   let checkout = extra?.checkout || null;
   if (!checkout) {
@@ -269,17 +271,18 @@ module.exports = async (req, res) => {
         return sendJson(res, 401, { status: 'API_KEY_INVALID', error_code: 'API_KEY_INVALID', issuer: ISSUER });
       }
       if (!key.unlimited_audits && key.credits < 1) {
-        return send402(res, ctx, { error_code: 'API_KEY_NO_CREDITS', detail: 'API key has no audit credits remaining.' });
+        return send402(req, res, ctx, { error_code: 'API_KEY_NO_CREDITS', detail: 'API key has no audit credits remaining.' });
       }
       const remaining = await decrementCredit(key.id);
       if (remaining < 0) {
-        return send402(res, ctx, { error_code: 'API_KEY_NO_CREDITS', detail: 'API key has no audit credits remaining.' });
+        return send402(req, res, ctx, { error_code: 'API_KEY_NO_CREDITS', detail: 'API key has no audit credits remaining.' });
       }
       try {
         const record = await issueReceipt(`apikey:${key.id}:${crypto.randomUUID()}`, ctx);
         await consumeLinkedPaymentIntent(key.id);
         const headers = { 'X-Credits-Remaining': String(remaining) };
         if (key.webhook_priority) headers['X-KorSigil-Priority'] = 'enterprise';
+        await record('settlement_audit', req, 200);
         return sendJson(res, 200, attestationBody(record, hasCandidate ? sanitizedResult : null, ctx), headers);
       } catch (err) {
         await refundCredit(key.id);
@@ -289,7 +292,7 @@ module.exports = async (req, res) => {
 
     if (stripePi) {
       if (!isPaymentIntentId(stripePi) || !stripeM2mSecret()) {
-        return send402(res, ctx, {
+        return send402(req, res, ctx, {
           error_code: 'PAYMENT_INTENT_INVALID',
           detail: 'X-Stripe-Payment-Intent must be a succeeded Stripe PaymentIntent id.'
         });
@@ -297,7 +300,7 @@ module.exports = async (req, res) => {
       const retrieved = await retrievePaymentIntent(stripePi);
       const intent = retrieved.payload;
       if (!retrieved.ok || !paymentIntentMatchesTier(intent, 'audit')) {
-        return send402(res, ctx, {
+        return send402(req, res, ctx, {
           error_code: 'PAYMENT_NOT_ELIGIBLE',
           detail: 'PaymentIntent must be succeeded, usd, and at least 4900 cents.'
         });
@@ -314,6 +317,7 @@ module.exports = async (req, res) => {
       try {
         await consumeMintedKeyCredit(intent.id, 'audit');
         const record = await issueReceipt(`pi:${intent.id}`, ctx);
+        await record('settlement_audit', req, 200);
         return sendJson(res, 200, attestationBody(record, hasCandidate ? sanitizedResult : null, ctx), {
           'X-Stripe-Payment-Intent-Accepted': intent.id
         });
@@ -331,7 +335,7 @@ module.exports = async (req, res) => {
         if (err.code === 'CRYPTO_RAIL_UNAVAILABLE' || err.code === 'RPC_UNAVAILABLE') {
           return sendJson(res, 503, { status: err.code, error_code: err.code, issuer: ISSUER });
         }
-        return send402(res, ctx, { error_code: err.code || 'PAYMENT_PROOF_INVALID', detail: err.message });
+        return send402(req, res, ctx, { error_code: err.code || 'PAYMENT_PROOF_INVALID', detail: err.message });
       }
       const claimed = await claimTxHash(verified.hash);
       if (!claimed) {
@@ -344,6 +348,7 @@ module.exports = async (req, res) => {
       }
       try {
         const record = await issueReceipt(`tx:${verified.hash}`, ctx);
+        await record('settlement_audit', req, 200);
         return sendJson(res, 200, attestationBody(record, hasCandidate ? sanitizedResult : null, ctx), {
           'X-Payment-Proof-Accepted': verified.hash
         });
@@ -363,7 +368,7 @@ module.exports = async (req, res) => {
           detail: 'Stripe has no Checkout Session for payment_session_id.'
         });
       }
-      if (session.status === 'open' && session.url) return send402(res, ctx, { checkout: session });
+      if (session.status === 'open' && session.url) return send402(req, res, ctx, { checkout: session });
       const plan = planFromMetadata(session.metadata || {}, session.amount_total);
       if (session.payment_status === 'paid' && (plan.id === 'growth' || plan.id === 'enterprise')) {
         const apiKey = await provisionSubscriptionKey({
@@ -397,6 +402,7 @@ module.exports = async (req, res) => {
         record = record ? await saveReceipt(record) : await saveReceipt(built);
       }
       const apiKey = await provisionStripeApiKey(session.id, 1);
+      await record('settlement_audit', req, 200);
       return sendJson(res, 200, {
         ...attestationBody(record, hasCandidate ? sanitizedResult : null, ctx),
         api_key: apiKey,
@@ -405,7 +411,7 @@ module.exports = async (req, res) => {
       });
     }
 
-    return send402(res, ctx);
+    return send402(req, res, ctx);
   } catch (err) {
     const code = err.code === 'RECEIPT_STORE_UNAVAILABLE' ? 'RECEIPT_STORE_UNAVAILABLE' : 'CHECKOUT_UNAVAILABLE';
     return sendJson(res, 503, { status: code, error_code: code, issuer: ISSUER });

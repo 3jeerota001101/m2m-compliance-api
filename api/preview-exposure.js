@@ -8,6 +8,7 @@ const { withLegalNotice, ILLUSTRATIVE_PENALTY } = require('../lib/legal');
 const { paymentRequirements, machineInstruction, priceUsdc, screenPriceUsdc } = require('../lib/payment');
 const { stripeM2mChallenge, stripeSecret, stripeRequest } = require('../lib/stripe');
 const { PLANS, planPriceId } = require('../lib/plans');
+const { record } = require('../lib/monitor');
 
 const DAILY_LIMIT = 5;
 
@@ -151,6 +152,7 @@ module.exports = async (req, res) => {
   try { screenCheckout = await createCheckout(PLANS.screen, ctx); } catch (_) { screenCheckout = null; }
 
   const assessment = riskAssessment(ctx.headcount, 49);
+  await record('preview', req, 200);
   return sendJson(res, 200, {
     status: 'PREVIEW',
     issuer: ISSUER,

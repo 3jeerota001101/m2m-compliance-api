@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const { APP_URL } = require('../lib/canonical');
 const { ILLUSTRATIVE_PENALTY } = require('../lib/legal');
+const { record } = require('../lib/monitor');
 
 const SUPPORTED_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const DEFAULT_PROTOCOL_VERSION = '2025-03-26';
@@ -163,9 +164,13 @@ module.exports = async (req, res) => {
 
   if (req.method === 'OPTIONS') return res.status(204).end();
   if (req.method === 'GET') {
-    if (wantsEventStream(req)) return openSseStream(req, res);
+    if (wantsEventStream(req)) {
+      await record('discovery_mcp_sse', req, 200);
+      return openSseStream(req, res);
+    }
     applySessionHeader(req, res, { create: true });
     applyProtocolHeader(res, DEFAULT_PROTOCOL_VERSION);
+    await record('discovery_mcp_get', req, 200);
     return res.status(200).json(rpcResult(1, serverMetadata()));
   }
   if (req.method === 'DELETE') {

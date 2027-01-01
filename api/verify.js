@@ -1,5 +1,6 @@
 const { getReceipt, getCandidateClearance } = require('../lib/receipts');
 const { APP_URL, ISSUER } = require('../lib/canonical');
+const { record: recordMonitor } = require('../lib/monitor');
 
 function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, (ch) => ({
@@ -12,14 +13,16 @@ function wantsHtml(req) {
   return accept.includes('text/html');
 }
 
-function sendJson(res, status, payload) {
+async function sendJson(req, res, status, payload) {
   res.setHeader('Cache-Control', 'private, no-store');
+  await recordMonitor('verify', req, status);
   return res.status(status).json(payload);
 }
 
-function sendHtml(res, status, html) {
+async function sendHtml(req, res, status, html) {
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.setHeader('Cache-Control', 'private, no-store');
+  await recordMonitor('verify', req, status);
   return res.status(status).send(html);
 }
 
@@ -62,8 +65,8 @@ module.exports = async (req, res) => {
       if (!record) {
         const payload = { verified: false, clearance_token: id, error: 'No paid candidate clearance is stored for this id.', issuer: ISSUER };
         return html
-          ? sendHtml(res, 404, page({ title: 'Candidate clearance not found', verified: false, error: payload.error }))
-          : sendJson(res, 404, payload);
+          ? sendHtml(req, res, 404, page({ title: 'Candidate clearance not found', verified: false, error: payload.error }))
+          : sendJson(req, res, 404, payload);
       }
       const payload = {
         verified: true,
@@ -74,7 +77,7 @@ module.exports = async (req, res) => {
         issuer: ISSUER
       };
       return html
-        ? sendHtml(res, 200, page({
+        ? sendHtml(req, res, 200, page({
           title: 'KorSigil candidate clearance verified',
           verified: true,
           rows: [
@@ -84,11 +87,11 @@ module.exports = async (req, res) => {
             ['Status', 'ACTIVE_CANDIDATE_CLEARANCE']
           ]
         }))
-        : sendJson(res, 200, payload);
+        : sendJson(req, res, 200, payload);
     } catch (_) {
       return html
-        ? sendHtml(res, 503, page({ title: 'Verification unavailable', verified: false, error: 'RECEIPT_STORE_UNAVAILABLE' }))
-        : sendJson(res, 503, { verified: false, error_code: 'RECEIPT_STORE_UNAVAILABLE', issuer: ISSUER });
+        ? sendHtml(req, res, 503, page({ title: 'Verification unavailable', verified: false, error: 'RECEIPT_STORE_UNAVAILABLE' }))
+        : sendJson(req, res, 503, { verified: false, error_code: 'RECEIPT_STORE_UNAVAILABLE', issuer: ISSUER });
     }
   }
 
@@ -100,8 +103,8 @@ module.exports = async (req, res) => {
       get_certified_endpoint: `${APP_URL}/api/audit`
     };
     return html
-      ? sendHtml(res, 400, page({ title: 'Invalid attestation ID', verified: false, error: payload.error }))
-      : sendJson(res, 400, payload);
+      ? sendHtml(req, res, 400, page({ title: 'Invalid attestation ID', verified: false, error: payload.error }))
+      : sendJson(req, res, 400, payload);
   }
 
   try {
@@ -114,8 +117,8 @@ module.exports = async (req, res) => {
         issuer: ISSUER
       };
       return html
-        ? sendHtml(res, 404, page({ title: 'Receipt not found', verified: false, error: payload.error }))
-        : sendJson(res, 404, payload);
+        ? sendHtml(req, res, 404, page({ title: 'Receipt not found', verified: false, error: payload.error }))
+        : sendJson(req, res, 404, payload);
     }
     const payload = {
       verified: true,
@@ -132,7 +135,7 @@ module.exports = async (req, res) => {
       issuer: ISSUER
     };
     return html
-      ? sendHtml(res, 200, page({
+      ? sendHtml(req, res, 200, page({
         title: `${record.company} is KorSigil verified`,
         verified: true,
         rows: [
@@ -145,10 +148,10 @@ module.exports = async (req, res) => {
           ['Receipt', record.receipt_id]
         ]
       }))
-      : sendJson(res, 200, payload);
+      : sendJson(req, res, 200, payload);
   } catch (_) {
     return html
-      ? sendHtml(res, 503, page({ title: 'Verification unavailable', verified: false, error: 'RECEIPT_STORE_UNAVAILABLE' }))
-      : sendJson(res, 503, { verified: false, error_code: 'RECEIPT_STORE_UNAVAILABLE', issuer: ISSUER });
+      ? sendHtml(req, res, 503, page({ title: 'Verification unavailable', verified: false, error: 'RECEIPT_STORE_UNAVAILABLE' }))
+      : sendJson(req, res, 503, { verified: false, error_code: 'RECEIPT_STORE_UNAVAILABLE', issuer: ISSUER });
   }
 };
