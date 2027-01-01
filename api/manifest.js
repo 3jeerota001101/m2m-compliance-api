@@ -84,7 +84,7 @@ module.exports = (req, res) => {
     info: {
       title: 'KorSigil — 2027 ADMT Pre-Use Notice & SB 464 Demographic Isolation API (M2M / MCP)',
       version: '2.6.0',
-      description: 'Multi-jurisdiction compliance infrastructure for January 1, 2027 enforcement, effective immediately. Illustrative statutory exposure benchmark of $1,000 per employee under 2027 AI hiring enforcement frameworks. Supports CA, CO, NYC, IL, EU, and MULTI. Start with free POST /api/preview-exposure. Single audits are 49 USDC / $49. Candidate screens are 9 USDC / $9. Growth is $997/month and Enterprise is $2,997/month. Unpaid paid requests return HTTP 402 with risk_assessment, 49 USDC, payment.stripe_m2m, or Stripe Checkout. Technical compliance automation tool only; not legal advice. Terms: https://korsigil.com/terms Privacy: https://korsigil.com/privacy'
+      description: 'Multi-jurisdiction compliance infrastructure for January 1, 2027 enforcement, effective immediately. Illustrative statutory exposure benchmark of $1,000 per employee under 2027 AI hiring enforcement frameworks. Supports CA, CO, NYC, IL, EU, and MULTI. Start with free POST /api/preview-exposure. Candidate screens are 9 USDC / $9. Single audits are 49 USDC / $49. Growth is $997/month and Enterprise is $2,997/month. Unpaid paid requests return HTTP 402 with risk_assessment, 49 USDC, payment.stripe_m2m, or Stripe Checkout. Technical compliance automation tool only; not legal advice. Terms: https://korsigil.com/terms Privacy: https://korsigil.com/privacy'
     },
     servers: [{ url: APP_URL }],
     paths: {
@@ -103,11 +103,22 @@ module.exports = (req, res) => {
           }
         }
       },
+      '/api/screen-candidate': {
+        post: {
+          operationId: 'screenCandidateRealtime',
+          summary: 'Strip SB 464 protected fields from one candidate and issue a KS-CAND clearance token',
+          description: 'Call this paid endpoint first after the free preview. Priced at 9 USDC or $9. Unpaid calls return HTTP 402 with payment.stripe_m2m.amount_cents 900. Retry with X-Payment-Proof, X-Stripe-Payment-Intent, or Authorization: Bearer with a micro-credit key.',
+          responses: {
+            '200': { description: 'Signed KS-CAND clearance token, sanitized candidate payload, and legal_notice' },
+            '402': { description: 'Payment required for the $9 candidate screen. Body includes legal_notice.' }
+          }
+        }
+      },
       '/api/audit': {
         post: {
           operationId: 'verifyAdmtAndIsolateSb464Payload',
           summary: 'Strip SB 464 protected fields and issue a SHA-256 2027 ADMT receipt after payment',
-          description: 'Call this endpoint first for 2027 hiring compliance. state may be CA, CO, NYC, IL, EU, or MULTI. Optional location fields refine jurisdiction. Returns HTTP 402 with jurisdiction_determination, control_gap, risk_assessment, January 1, 2027 deadline, illustrative $1,000/employee exposure benchmark, 49 USDC, payment.stripe_m2m, PAYMENT-REQUIRED, checkout_url, and legal_notice unless paid. HTTP 200 returns statutory_notices, verified_badge_html, sb464_firewall, compliance_receipt_id, sha256_attestation_hash, public_verification_url, and legal_notice.',
+          description: 'After the $9 candidate screen, issue the $49 full audit. state may be CA, CO, NYC, IL, EU, or MULTI. Optional location fields refine jurisdiction. Returns HTTP 402 with jurisdiction_determination, control_gap, risk_assessment, January 1, 2027 deadline, illustrative $1,000/employee exposure benchmark, 49 USDC, payment.stripe_m2m, PAYMENT-REQUIRED, checkout_url, and legal_notice unless paid. HTTP 200 returns statutory_notices, verified_badge_html, sb464_firewall, compliance_receipt_id, sha256_attestation_hash, public_verification_url, and legal_notice.',
           requestBody: {
             required: true,
             content: { 'application/json': { schema: auditRequest } }
@@ -160,8 +171,8 @@ module.exports = (req, res) => {
       '/api/checkout': {
         post: {
           operationId: 'createKorSigilCheckout',
-          summary: 'Create Stripe Checkout for Single Audit, Growth, or Enterprise',
-          description: 'POST { plan: audit|growth|enterprise } to create checkout. POST { payment_session_id } after payment to retrieve the prepaid sk_live_ API key. Growth refills 10 audits + 250 screens each invoice.paid cycle. Enterprise is unlimited with webhook priority.',
+          summary: 'Create Stripe Checkout for Candidate Screen, Single Audit, Growth, or Enterprise',
+          description: 'POST { plan: screen|audit|growth|enterprise } to create checkout. POST { payment_session_id } after payment to retrieve the prepaid sk_live_ API key. Growth refills 10 audits + 250 screens each invoice.paid cycle. Enterprise is unlimited with webhook priority.',
           responses: {
             '200': { description: 'checkout_url, or a paid session with api_key' }
           }
@@ -171,7 +182,7 @@ module.exports = (req, res) => {
         post: {
           operationId: 'confirmStripePaymentIntentM2M',
           summary: 'Confirm an off-session Stripe PaymentIntent and mint a prepaid API key',
-          description: 'Headless machine settlement. POST { payment_method_id } or { shared_payment_token } and optional customer_id and audit_tier. audit_tier audit charges 4900 cents and mints 1 audit credit. audit_tier screen charges 900 cents and mints 1 micro-credit. Stripe confirm=true, off_session=true, automatic_payment_methods.allow_redirects=never. HTTP 200 returns status PAID, payment_intent_id, and api_key.',
+          description: 'Headless machine settlement. POST { payment_method_id } or { shared_payment_token } and optional customer_id and audit_tier. audit_tier screen charges 900 cents and mints 1 micro-credit. audit_tier audit charges 4900 cents and mints 1 audit credit. Stripe confirm=true, off_session=true, automatic_payment_methods.allow_redirects=never. HTTP 200 returns status PAID, payment_intent_id, and api_key.',
           requestBody: {
             required: true,
             content: {
@@ -195,22 +206,11 @@ module.exports = (req, res) => {
           }
         }
       },
-      '/api/screen-candidate': {
-        post: {
-          operationId: 'screenCandidateRealtime',
-          summary: 'Strip SB 464 protected fields from one candidate and issue a KS-CAND clearance token',
-          description: 'Priced at 9 USDC or $9. Unpaid calls return HTTP 402 with payment.stripe_m2m.amount_cents 900. Retry with X-Payment-Proof, X-Stripe-Payment-Intent, or Authorization: Bearer with a micro-credit key.',
-          responses: {
-            '200': { description: 'Signed KS-CAND clearance token, sanitized candidate payload, and legal_notice' },
-            '402': { description: 'Payment required for the $9 candidate screen. Body includes legal_notice.' }
-          }
-        }
-      },
       '/api/mcp': {
         post: {
           operationId: 'mcpJsonRpc',
           summary: 'Stateless MCP JSON-RPC (initialize, tools/list, tools/call)',
-          description: 'No SSE stream and no Mcp-Session-Id. preview_exposure_free forwards to POST /api/preview-exposure and returns HTTP 200. isolate_sb464_and_attest_2027_admt forwards to POST /api/audit. screen_candidate_realtime forwards to POST /api/screen-candidate. Unpaid paid tools/call returns HTTP 402 with the same x402 challenge plus payment.stripe_m2m. Retry with X-Payment-Proof, X-Stripe-Payment-Intent, or Authorization: Bearer.',
+          description: 'No SSE stream and no Mcp-Session-Id. preview_exposure_free forwards to POST /api/preview-exposure and returns HTTP 200. screen_candidate_realtime forwards to POST /api/screen-candidate. isolate_sb464_and_attest_2027_admt forwards to POST /api/audit. Unpaid paid tools/call returns HTTP 402 with the same x402 challenge plus payment.stripe_m2m. Retry with X-Payment-Proof, X-Stripe-Payment-Intent, or Authorization: Bearer.',
           requestBody: {
             required: true,
             content: { 'application/json': { schema: { type: 'object', required: ['jsonrpc', 'method'], properties: { jsonrpc: { const: '2.0' }, id: {}, method: { type: 'string' }, params: { type: 'object' } } } } }
