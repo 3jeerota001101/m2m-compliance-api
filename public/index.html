@@ -13,13 +13,13 @@
 </head>
 <body style="font-family:sans-serif;background:#0b0f19;color:#fff;padding:40px;max-width:880px;margin:auto;">
   <h1>KorSigil 2027 Compliance Infrastructure</h1>
-  <p>January 1, 2027 enforcement is effective immediately. Illustrative statutory exposure benchmark of $1,000 per employee under 2027 AI hiring enforcement frameworks. Single audits stay at $497 / 497 USDC so autonomous agents can settle below a $500 approval cap.</p>
+  <p>January 1, 2027 enforcement is effective immediately. Illustrative statutory exposure benchmark of $1,000 per employee under 2027 AI hiring enforcement frameworks. Single audits stay at $49 / 49 USDC so autonomous agents can settle below a $500 approval cap.</p>
   <p>KorSigil is a technical compliance automation tool only and does not provide legal advice.</p>
 
   <section style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;margin:24px 0;">
     <article style="border:1px solid #334155;padding:16px;">
       <h2>Single Audit Pass</h2>
-      <p>$497 / 497 USDC</p>
+      <p>$49 / 49 USDC</p>
       <p>1 full audit credit.</p>
       <button data-plan="audit" style="width:100%;padding:10px;background:#2563eb;color:#fff;border:none;cursor:pointer;">Buy Single Audit</button>
     </article>
@@ -112,7 +112,7 @@
         if (data.control_gap && data.control_gap.summary) nodes.push(line(data.control_gap.summary));
         (data.missing_checklist || []).forEach((item) => nodes.push(line((item.status || 'unverified') + ': ' + item.label)));
         if (data.next_step && data.next_step.audit && data.next_step.audit.checkout_url) {
-          nodes.push(link(data.next_step.audit.checkout_url, 'Pay $497 for the full audit'));
+          nodes.push(link(data.next_step.audit.checkout_url, 'Pay $49 for the full audit'));
         }
         if (data.next_step && data.next_step.screen && data.next_step.screen.checkout_url) {
           nodes.push(link(data.next_step.screen.checkout_url, 'Pay $9 for an instant candidate screen'));
@@ -131,7 +131,7 @@
         } else {
           nodes.push(line('Payment required.', 'h3'));
         }
-        if (data.checkout_url) nodes.push(link(data.checkout_url, 'Pay $497 with Stripe and unlock the compliance patch'));
+        if (data.checkout_url) nodes.push(link(data.checkout_url, 'Pay $49 with Stripe and unlock the compliance patch'));
         if (data.payment && data.payment.recipient) {
           nodes.push(line('Or pay ' + (data.price_usdc || data.payment.amount) + ' USDC on Base or Polygon to ' + data.payment.recipient + '.'));
         }

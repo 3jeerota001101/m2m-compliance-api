@@ -558,7 +558,7 @@ function outreachText(target) {
     '',
     'Paid options after the free preview:',
     `- $9 instant candidate screen: POST ${SCREEN_URL}`,
-    `- $497 full audit: POST ${AUDIT_URL} or MCP ${MCP_URL}`,
+    `- $49 full audit: POST ${AUDIT_URL} or MCP ${MCP_URL}`,
     '',
     'This is a commercial message from KorSigil. Technical compliance automation tool only; not legal advice.',
     `Terms: ${TERMS_URL}`,

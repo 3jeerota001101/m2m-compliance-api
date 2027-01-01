@@ -127,7 +127,7 @@ module.exports = async (req, res) => {
       jurisdiction: record.state,
       ats_target: record.ats,
       headcount: record.headcount,
-      amount_total_usd: 497,
+      amount_total_usd: 49,
       issued_at: record.issued_at,
       issuer: ISSUER
     };

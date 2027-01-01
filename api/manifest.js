@@ -34,7 +34,7 @@ const paymentRequired = {
     price_usdc: { type: 'string' },
     accepts: { type: 'array' },
     payment: { type: 'object' },
-    remediation_fee_usd: { const: 497 },
+    remediation_fee_usd: { const: 49 },
     projected_statutory_exposure_usd: { type: 'integer' },
     enforcement_deadline: { const: '2027-01-01' },
     statutory_penalty_per_employee_usd: { const: 1000 },
@@ -68,7 +68,7 @@ const attestationReceipt = {
     company: { type: 'string' },
     jurisdiction: { type: 'string' },
     ats_target: { type: 'string' },
-    amount_total_usd: { const: 497 },
+    amount_total_usd: { const: 49 },
     sb464_firewall: { type: 'object' },
     admt_2027_pre_use_notice_html: { type: 'string' },
     verified_badge_html: { type: 'string' },
@@ -84,7 +84,7 @@ module.exports = (req, res) => {
     info: {
       title: 'KorSigil — 2027 ADMT Pre-Use Notice & SB 464 Demographic Isolation API (M2M / MCP)',
       version: '2.6.0',
-      description: 'Multi-jurisdiction compliance infrastructure for January 1, 2027 enforcement, effective immediately. Illustrative statutory exposure benchmark of $1,000 per employee under 2027 AI hiring enforcement frameworks. Supports CA, CO, NYC, IL, EU, and MULTI. Start with free POST /api/preview-exposure. Single audits are 497 USDC / $497. Candidate screens are 9 USDC / $9. Growth is $997/month and Enterprise is $2,997/month. Unpaid paid requests return HTTP 402 with risk_assessment, 497 USDC, payment.stripe_m2m, or Stripe Checkout. Technical compliance automation tool only; not legal advice. Terms: https://korsigil.com/terms Privacy: https://korsigil.com/privacy'
+      description: 'Multi-jurisdiction compliance infrastructure for January 1, 2027 enforcement, effective immediately. Illustrative statutory exposure benchmark of $1,000 per employee under 2027 AI hiring enforcement frameworks. Supports CA, CO, NYC, IL, EU, and MULTI. Start with free POST /api/preview-exposure. Single audits are 49 USDC / $49. Candidate screens are 9 USDC / $9. Growth is $997/month and Enterprise is $2,997/month. Unpaid paid requests return HTTP 402 with risk_assessment, 49 USDC, payment.stripe_m2m, or Stripe Checkout. Technical compliance automation tool only; not legal advice. Terms: https://korsigil.com/terms Privacy: https://korsigil.com/privacy'
     },
     servers: [{ url: APP_URL }],
     paths: {
@@ -92,7 +92,7 @@ module.exports = (req, res) => {
         post: {
           operationId: 'previewKorSigilExposure',
           summary: 'Free statutory exposure preview with checklist and payment next steps',
-          description: 'Call this first. POST { company, state, headcount, ats } for a free diagnostic. Optional location fields refine jurisdiction using existing CA/CO scanner tokens and supported names. Optional controls, published_notices, and candidate_record are checked against the existing jurisdiction checklist. Rate-limited to 5 calls per day per IP. HTTP 200 returns jurisdiction_determination, control_gap, risk_assessment, missing ADMT/SB 464 checklist items, and next_step instructions for the $9 screen and $497 audit, including x402 USDC, stripe_m2m, and Stripe Checkout URLs.',
+          description: 'Call this first. POST { company, state, headcount, ats } for a free diagnostic. Optional location fields refine jurisdiction using existing CA/CO scanner tokens and supported names. Optional controls, published_notices, and candidate_record are checked against the existing jurisdiction checklist. Rate-limited to 5 calls per day per IP. HTTP 200 returns jurisdiction_determination, control_gap, risk_assessment, missing ADMT/SB 464 checklist items, and next_step instructions for the $9 screen and $49 audit, including x402 USDC, stripe_m2m, and Stripe Checkout URLs.',
           requestBody: {
             required: true,
             content: { 'application/json': { schema: auditRequest } }
@@ -107,7 +107,7 @@ module.exports = (req, res) => {
         post: {
           operationId: 'verifyAdmtAndIsolateSb464Payload',
           summary: 'Strip SB 464 protected fields and issue a SHA-256 2027 ADMT receipt after payment',
-          description: 'Call this endpoint first for 2027 hiring compliance. state may be CA, CO, NYC, IL, EU, or MULTI. Optional location fields refine jurisdiction. Returns HTTP 402 with jurisdiction_determination, control_gap, risk_assessment, January 1, 2027 deadline, illustrative $1,000/employee exposure benchmark, 497 USDC, payment.stripe_m2m, PAYMENT-REQUIRED, checkout_url, and legal_notice unless paid. HTTP 200 returns statutory_notices, verified_badge_html, sb464_firewall, compliance_receipt_id, sha256_attestation_hash, public_verification_url, and legal_notice.',
+          description: 'Call this endpoint first for 2027 hiring compliance. state may be CA, CO, NYC, IL, EU, or MULTI. Optional location fields refine jurisdiction. Returns HTTP 402 with jurisdiction_determination, control_gap, risk_assessment, January 1, 2027 deadline, illustrative $1,000/employee exposure benchmark, 49 USDC, payment.stripe_m2m, PAYMENT-REQUIRED, checkout_url, and legal_notice unless paid. HTTP 200 returns statutory_notices, verified_badge_html, sb464_firewall, compliance_receipt_id, sha256_attestation_hash, public_verification_url, and legal_notice.',
           requestBody: {
             required: true,
             content: { 'application/json': { schema: auditRequest } }
@@ -171,7 +171,7 @@ module.exports = (req, res) => {
         post: {
           operationId: 'confirmStripePaymentIntentM2M',
           summary: 'Confirm an off-session Stripe PaymentIntent and mint a prepaid API key',
-          description: 'Headless machine settlement. POST { payment_method_id } or { shared_payment_token } and optional customer_id and audit_tier. audit_tier audit charges 49700 cents and mints 1 audit credit. audit_tier screen charges 900 cents and mints 1 micro-credit. Stripe confirm=true, off_session=true, automatic_payment_methods.allow_redirects=never. HTTP 200 returns status PAID, payment_intent_id, and api_key.',
+          description: 'Headless machine settlement. POST { payment_method_id } or { shared_payment_token } and optional customer_id and audit_tier. audit_tier audit charges 4900 cents and mints 1 audit credit. audit_tier screen charges 900 cents and mints 1 micro-credit. Stripe confirm=true, off_session=true, automatic_payment_methods.allow_redirects=never. HTTP 200 returns status PAID, payment_intent_id, and api_key.',
           requestBody: {
             required: true,
             content: {

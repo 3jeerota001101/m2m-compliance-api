@@ -37,7 +37,7 @@ const { planFromMetadata } = require('../lib/plans');
 const { provisionSubscriptionKey } = require('../lib/payment');
 const { withLegalNotice } = require('../lib/legal');
 const PRODUCT = 'korsigil-2027-admt';
-const PRICE_CENTS = 49700;
+const PRICE_CENTS = 4900;
 
 function asHeadcount(value, fallback) {
   const n = Number(value);
@@ -76,7 +76,7 @@ function attestationBody(record, sanitizedResult, ctx) {
     jurisdiction: record.state,
     ats_target: record.ats,
     headcount: record.headcount,
-    amount_total_usd: 497,
+    amount_total_usd: 49,
     price_usdc: priceUsdc(),
     enforcement_deadline: '2027-01-01',
     statutory_notices: notices.statutory_notices,
@@ -188,9 +188,9 @@ async function send402(res, ctx, extra) {
     enforcement_deadline: '2027-01-01',
     enforcement_status: 'effective_immediately',
     statutory_penalty_per_employee_usd: 1000,
-    risk_assessment: riskAssessment(ctx.headcount, 497),
+    risk_assessment: riskAssessment(ctx.headcount, 49),
     sb464_preview_detected_protected_fields: ctx.strippedFields,
-    remediation_fee_usd: 497,
+    remediation_fee_usd: 49,
     price_usdc: requirements.amount,
     x402Version: 1,
     accepts: requirements.accepts,
@@ -299,7 +299,7 @@ module.exports = async (req, res) => {
       if (!retrieved.ok || !paymentIntentMatchesTier(intent, 'audit')) {
         return send402(res, ctx, {
           error_code: 'PAYMENT_NOT_ELIGIBLE',
-          detail: 'PaymentIntent must be succeeded, usd, and at least 49700 cents.'
+          detail: 'PaymentIntent must be succeeded, usd, and at least 4900 cents.'
         });
       }
       const claimed = await claimPaymentIntent(intent.id);
@@ -387,7 +387,7 @@ module.exports = async (req, res) => {
           status: 'PAYMENT_NOT_ELIGIBLE',
           error_code: 'PAYMENT_NOT_ELIGIBLE',
           issuer: ISSUER,
-          detail: 'payment_session_id is not a paid $497 korsigil-2027-admt Checkout Session.'
+          detail: 'payment_session_id is not a paid $49 korsigil-2027-admt Checkout Session.'
         });
       }
       let record = await getReceiptBySession(session.id);

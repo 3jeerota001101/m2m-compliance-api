@@ -109,8 +109,8 @@ test('unsupported paid notices no longer fall back to CA', () => {
 });
 
 test('prices stay at the configured tollbooth amounts', () => {
-  assert.strictEqual(PLANS.audit.amountUsd, 497);
-  assert.strictEqual(PLANS.audit.amountCents, 49700);
+  assert.strictEqual(PLANS.audit.amountUsd, 49);
+  assert.strictEqual(PLANS.audit.amountCents, 4900);
   assert.strictEqual(PLANS.screen.amountUsd, 9);
   assert.strictEqual(PLANS.screen.amountCents, 900);
   assert.strictEqual(PLANS.growth.amountUsd, 997);

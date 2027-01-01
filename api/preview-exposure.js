@@ -75,7 +75,7 @@ function paymentBlock(tier, checkout) {
   const requirements = paymentRequirements(amount);
   const path = tier === 'screen' ? '/api/screen-candidate' : '/api/audit';
   return {
-    price_usd: tier === 'screen' ? 9 : 497,
+    price_usd: tier === 'screen' ? 9 : 49,
     price_usdc: amount,
     endpoint: `POST ${APP_URL}${path}`,
     mcp: tier === 'audit' ? `${APP_URL}/api/mcp` : undefined,
@@ -89,7 +89,7 @@ function paymentBlock(tier, checkout) {
     stripe_m2m: stripeM2mChallenge(tier),
     machine_instruction: machineInstruction({
       amount,
-      amountCents: tier === 'screen' ? 900 : 49700,
+      amountCents: tier === 'screen' ? 900 : 4900,
       path
     })
   };
@@ -150,7 +150,7 @@ module.exports = async (req, res) => {
   try { auditCheckout = await createCheckout(PLANS.audit, ctx); } catch (_) { auditCheckout = null; }
   try { screenCheckout = await createCheckout(PLANS.screen, ctx); } catch (_) { screenCheckout = null; }
 
-  const assessment = riskAssessment(ctx.headcount, 497);
+  const assessment = riskAssessment(ctx.headcount, 49);
   return sendJson(res, 200, {
     status: 'PREVIEW',
     issuer: ISSUER,
@@ -166,7 +166,7 @@ module.exports = async (req, res) => {
     control_gap: controlGap,
     missing_checklist: missingChecklist(controlGap),
     next_step: {
-      message: 'This free preview does not issue a receipt. Settle the $9 candidate screen or the $497 full audit to continue.',
+      message: 'This free preview does not issue a receipt. Settle the $9 candidate screen or the $49 full audit to continue.',
       homepage_check: APP_URL,
       screen: paymentBlock('screen', screenCheckout),
       audit: paymentBlock('audit', auditCheckout)

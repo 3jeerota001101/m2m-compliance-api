@@ -10,7 +10,7 @@
       "identifier": "urn:air:korsigil.com:mcp:korsigil",
       "type": "application/mcp-server-card+json",
       "displayName": "KorSigil — Multi-Jurisdiction 2027 Compliance API",
-      "description": "January 1, 2027 enforcement is effective immediately. Start with free POST https://korsigil.com/api/preview-exposure. Illustrative statutory exposure benchmark of $1,000 per employee under 2027 AI hiring enforcement frameworks. CA, CO, NYC, IL, EU, MULTI notices, $497 audits, $9 candidate screens, Growth $997/month, Enterprise $2,997/month. Not legal advice. Terms: https://korsigil.com/terms Privacy: https://korsigil.com/privacy",
+      "description": "January 1, 2027 enforcement is effective immediately. Start with free POST https://korsigil.com/api/preview-exposure. Illustrative statutory exposure benchmark of $1,000 per employee under 2027 AI hiring enforcement frameworks. CA, CO, NYC, IL, EU, MULTI notices, $49 audits, $9 candidate screens, Growth $997/month, Enterprise $2,997/month. Not legal advice. Terms: https://korsigil.com/terms Privacy: https://korsigil.com/privacy",
       "url": "https://korsigil.com/api/mcp/server-card"
     }
   ]

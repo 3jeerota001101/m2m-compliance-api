@@ -25,7 +25,7 @@ Autonomous REST API for auditing January 1, 2027 AI-Hiring (ADMT) and Pay-Data p
 Set these on the Vercel project before a paid audit can issue a receipt:
 
 - `STRIPE_SECRET_KEY` — Stripe secret key. Checkout creation already uses it.
-- `STRIPE_PRICE_ID_AUDIT` — optional $497 one-time Price ID.
+- `STRIPE_PRICE_ID_AUDIT` — optional $49 one-time Price ID.
 - `STRIPE_PRICE_ID_SCREEN` — optional $9 one-time Price ID.
 - `STRIPE_PRICE_ID_GROWTH` — optional $997/month Price ID.
 - `STRIPE_PRICE_ID_ENTERPRISE` — optional $2,997/month Price ID.
