@@ -2,6 +2,7 @@ const assert = require('assert');
 const { determineJurisdiction, normalizeState, noticesFor, STATUTES } = require('../lib/jurisdictions');
 const { evaluateControlGaps, missingChecklist, checklistFor } = require('../lib/controls');
 const { PLANS } = require('../lib/plans');
+const { priceUsdc, screenPriceUsdc } = require('../lib/payment');
 
 function test(name, fn) {
   fn();
@@ -115,6 +116,12 @@ test('prices stay at the configured tollbooth amounts', () => {
   assert.strictEqual(PLANS.screen.amountCents, 900);
   assert.strictEqual(PLANS.growth.amountUsd, 997);
   assert.strictEqual(PLANS.enterprise.amountUsd, 2997);
+  const previousAudit = process.env.AUDIT_PRICE_USDC;
+  process.env.AUDIT_PRICE_USDC = '497';
+  assert.strictEqual(priceUsdc(), '49');
+  if (previousAudit === undefined) delete process.env.AUDIT_PRICE_USDC;
+  else process.env.AUDIT_PRICE_USDC = previousAudit;
+  assert.strictEqual(screenPriceUsdc(), '9');
 });
 
 process.stdout.write('all jurisdiction and control-gap tests passed\n');
