@@ -2,7 +2,7 @@ const https = require('https');
 const { redis, assertStoreConfig } = require('../lib/kv');
 
 const DRY_RUN = process.argv.includes('--dry-run') || process.env.DRY_RUN === '1';
-const GITHUB_TOKEN = String(process.env.GITHUB_TOKEN || process.env.GH_PAT || process.env.GITHUB_PAT || '').trim();
+const GITHUB_TOKEN = String(process.env.GH_PAT || process.env.GITHUB_PAT || process.env.GITHUB_TOKEN || '').trim();
 const RESEND_KEY = String(process.env.RESEND_API_KEY || '').trim();
 const SENDER_EMAIL = ['compliance', ['korsigil', 'com'].join('.')].join('@');
 const GH_HOST = ['api', 'github', 'com'].join('.');
@@ -18,7 +18,16 @@ const OPTOUT_URL = SCANNER_URL + '/api/optout';
 const BUSINESS_MAILING_ADDRESS = String(process.env.BUSINESS_MAILING_ADDRESS || 'KorSigil Compliance Infrastructure, Henderson, NV 89014').trim();
 
 const MAX_EMAILS_PER_RUN = 12;
-const SEARCH_PAUSE_MS = 2200;
+const SEARCH_PER_PAGE = 100;
+const MAX_SEARCH_PAGES = 10;
+const SEARCH_RESULT_CAP = 1000;
+const LEVER_PAGE_SIZE = 100;
+const MAX_LEVER_PAGES = 50;
+const REQUEST_TIMEOUT_MS = 60000;
+const GITHUB_MAX_ATTEMPTS = 8;
+const GITHUB_BACKOFF_CAP_MS = 120000;
+const SEARCH_PAUSE_MS = GITHUB_TOKEN ? 2200 : 6500;
+const CODE_SEARCH_PAUSE_MS = 6500;
 const BOARD_PAUSE_MS = 350;
 const CONTACT_LOCALPARTS = ['people', 'talent', 'hr', 'legal', 'compliance'];
 const BLOCKED_DOMAINS = new Set([
@@ -75,6 +84,8 @@ const stats = {
   skipped_no_channel: 0,
   emails_sent: 0,
   dry_run_matches: 0,
+  search_pages: 0,
+  github_retries: 0,
   errors: 0
 };
 
@@ -84,7 +95,7 @@ function sleep(ms) {
 
 function requestJson({ hostname, path, method = 'GET', headers = {}, body }) {
   return new Promise((resolve) => {
-    const req = https.request({ hostname, path, method, headers }, (res) => {
+    const req = https.request({ hostname, path, method, headers, timeout: REQUEST_TIMEOUT_MS }, (res) => {
       let data = '';
       res.on('data', (chunk) => { data += chunk; });
       res.on('end', () => {
@@ -93,28 +104,68 @@ function requestJson({ hostname, path, method = 'GET', headers = {}, body }) {
         resolve({ status: res.statusCode || 0, headers: res.headers, json, raw: data });
       });
     });
+    req.on('timeout', () => {
+      req.destroy();
+      resolve({ status: 0, headers: {}, json: { message: 'request timeout' }, raw: '' });
+    });
     req.on('error', (err) => resolve({ status: 0, headers: {}, json: { message: err.message }, raw: '' }));
     if (body) req.write(body);
     req.end();
   });
 }
 
-async function github(path) {
+function githubMessage(res) {
+  return String((res.json && res.json.message) || res.raw || '').toLowerCase();
+}
+
+function isGithubRateLimited(res) {
+  if (res.status === 429 || res.status === 502 || res.status === 503) return true;
+  if (res.status !== 403) return false;
+  const remaining = String(res.headers['x-ratelimit-remaining'] || '');
+  const message = githubMessage(res);
+  return remaining === '0' || message.includes('rate limit') || message.includes('secondary rate') || message.includes('abuse');
+}
+
+function githubRetryDelayMs(res, attempt) {
+  const retryAfter = Number(res.headers['retry-after']);
+  if (Number.isFinite(retryAfter) && retryAfter > 0) {
+    return Math.min(Math.ceil(retryAfter * 1000), GITHUB_BACKOFF_CAP_MS);
+  }
+  const reset = Number(res.headers['x-ratelimit-reset']);
+  if (Number.isFinite(reset) && reset > 0) {
+    const wait = (reset * 1000) - Date.now() + 250;
+    if (wait > 0) return Math.min(wait, GITHUB_BACKOFF_CAP_MS);
+  }
+  const base = Math.min(1000 * (2 ** attempt), GITHUB_BACKOFF_CAP_MS);
+  return base + Math.floor(Math.random() * 400);
+}
+
+async function github(path, { textMatch = false } = {}) {
   const headers = {
     'User-Agent': 'KorSigil-CACO-Buyer-Scanner',
-    Accept: 'application/vnd.github+json',
+    Accept: textMatch ? 'application/vnd.github.text-match+json' : 'application/vnd.github+json',
     'X-GitHub-Api-Version': '2022-11-28'
   };
   if (GITHUB_TOKEN) headers.Authorization = `Bearer ${GITHUB_TOKEN}`;
-  const res = await requestJson({ hostname: GH_HOST, path, headers });
-  if (res.status === 403 || res.status === 429) {
-    console.log(`[github ${res.status}] rate limited path=${path}`);
-    stats.errors += 1;
-  } else if (res.status >= 400) {
-    console.log(`[github ${res.status}] ${path} ${res.json.message || ''}`);
-    stats.errors += 1;
+
+  let last = { status: 0, headers: {}, json: {}, raw: '' };
+  for (let attempt = 0; attempt < GITHUB_MAX_ATTEMPTS; attempt += 1) {
+    last = await requestJson({ hostname: GH_HOST, path, headers });
+    if (!isGithubRateLimited(last) && last.status !== 0) {
+      if (last.status >= 400) {
+        console.log(`[github ${last.status}] ${path} ${last.json.message || ''}`);
+        stats.errors += 1;
+      }
+      return last;
+    }
+    const delay = githubRetryDelayMs(last, attempt);
+    stats.github_retries += 1;
+    console.log(`[github ${last.status || 'network'}] retry ${attempt + 1}/${GITHUB_MAX_ATTEMPTS} in ${delay}ms path=${path}`);
+    await sleep(delay);
   }
-  return res;
+  console.log(`[github ${last.status || 'network'}] retries exhausted path=${path}`);
+  stats.errors += 1;
+  return last;
 }
 
 function redisConfigured() {
@@ -241,19 +292,45 @@ function exposureFor(headcount) {
   };
 }
 
+async function fetchGreenhouseJobs(token) {
+  const jobs = [];
+  const seen = new Set();
+  let total = 0;
+  for (let page = 1; page <= 20; page += 1) {
+    const jobsRes = await requestJson({
+      hostname: 'boards-api.greenhouse.io',
+      path: `/v1/boards/${encodeURIComponent(token)}/jobs?page=${page}&per_page=100`,
+      headers: { Accept: 'application/json', 'User-Agent': 'KorSigil-CACO-Buyer-Scanner' }
+    });
+    if (jobsRes.status !== 200 || !Array.isArray(jobsRes.json.jobs)) {
+      return page === 1 ? null : jobs;
+    }
+    total = Number(jobsRes.json.meta && jobsRes.json.meta.total) || total;
+    let added = 0;
+    for (const job of jobsRes.json.jobs) {
+      const id = String(job.id || job.internal_job_id || job.absolute_url || '');
+      if (id && seen.has(id)) continue;
+      if (id) seen.add(id);
+      jobs.push(job);
+      added += 1;
+    }
+    if (!added || jobsRes.json.jobs.length < 100 || (total && jobs.length >= total)) break;
+    await sleep(BOARD_PAUSE_MS);
+  }
+  if (total && jobs.length < total) {
+    console.log(`[greenhouse] ${token} collected ${jobs.length}/${total} jobs`);
+  }
+  return jobs;
+}
+
 async function fetchGreenhouse(token) {
-  const jobsRes = await requestJson({
-    hostname: 'boards-api.greenhouse.io',
-    path: `/v1/boards/${encodeURIComponent(token)}/jobs`,
-    headers: { Accept: 'application/json', 'User-Agent': 'KorSigil-CACO-Buyer-Scanner' }
-  });
-  if (jobsRes.status !== 200 || !Array.isArray(jobsRes.json.jobs)) return null;
+  const jobs = await fetchGreenhouseJobs(token);
+  if (!jobs) return null;
   const boardRes = await requestJson({
     hostname: 'boards-api.greenhouse.io',
     path: `/v1/boards/${encodeURIComponent(token)}`,
     headers: { Accept: 'application/json', 'User-Agent': 'KorSigil-CACO-Buyer-Scanner' }
   });
-  const jobs = jobsRes.json.jobs;
   const urls = jobs.map((job) => job.absolute_url).filter(Boolean);
   let ca = 0;
   let co = 0;
@@ -273,14 +350,43 @@ async function fetchGreenhouse(token) {
   };
 }
 
-async function fetchLever(token) {
-  const res = await requestJson({
-    hostname: 'api.lever.co',
-    path: `/v0/postings/${encodeURIComponent(token)}?mode=json`,
+async function fetchLeverPage(hostname, token, skip) {
+  return requestJson({
+    hostname,
+    path: `/v0/postings/${encodeURIComponent(token)}?mode=json&skip=${skip}&limit=${LEVER_PAGE_SIZE}`,
     headers: { Accept: 'application/json', 'User-Agent': 'KorSigil-CACO-Buyer-Scanner' }
   });
-  if (res.status !== 200 || !Array.isArray(res.json)) return null;
-  const jobs = res.json;
+}
+
+async function fetchLever(token) {
+  const jobs = [];
+  const seen = new Set();
+  let hostname = 'api.lever.co';
+  for (let page = 0; page < MAX_LEVER_PAGES; page += 1) {
+    const skip = page * LEVER_PAGE_SIZE;
+    let res = await fetchLeverPage(hostname, token, skip);
+    if (page === 0 && (res.status !== 200 || !Array.isArray(res.json))) {
+      hostname = 'api.eu.lever.co';
+      res = await fetchLeverPage(hostname, token, skip);
+    }
+    if (res.status !== 200 || !Array.isArray(res.json)) {
+      return page === 0 ? null : summarizeLever(token, jobs);
+    }
+    let added = 0;
+    for (const job of res.json) {
+      const id = String(job.id || job.hostedUrl || '');
+      if (id && seen.has(id)) continue;
+      if (id) seen.add(id);
+      jobs.push(job);
+      added += 1;
+    }
+    if (!added || res.json.length < LEVER_PAGE_SIZE) break;
+    await sleep(BOARD_PAUSE_MS);
+  }
+  return summarizeLever(token, jobs);
+}
+
+function summarizeLever(token, jobs) {
   const urls = jobs.map((job) => job.hostedUrl || job.applyUrl).filter(Boolean);
   let ca = 0;
   let co = 0;
@@ -302,13 +408,37 @@ async function fetchLever(token) {
 }
 
 async function fetchAshby(token) {
-  const res = await requestJson({
-    hostname: 'api.ashbyhq.com',
-    path: `/posting-api/job-board/${encodeURIComponent(token)}`,
-    headers: { Accept: 'application/json', 'User-Agent': 'KorSigil-CACO-Buyer-Scanner' }
-  });
-  if (res.status !== 200 || !Array.isArray(res.json.jobs)) return null;
-  const jobs = res.json.jobs.filter((job) => job.isListed !== false);
+  const jobs = [];
+  const seen = new Set();
+  let cursor = '';
+  for (let page = 0; page < 20; page += 1) {
+    const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';
+    const res = await requestJson({
+      hostname: 'api.ashbyhq.com',
+      path: `/posting-api/job-board/${encodeURIComponent(token)}${query}`,
+      headers: { Accept: 'application/json', 'User-Agent': 'KorSigil-CACO-Buyer-Scanner' }
+    });
+    if (res.status !== 200 || !Array.isArray(res.json.jobs)) {
+      return page === 0 ? null : summarizeAshby(token, jobs);
+    }
+    let added = 0;
+    for (const job of res.json.jobs.filter((item) => item.isListed !== false)) {
+      const id = String(job.id || job.jobUrl || job.applyUrl || '');
+      if (id && seen.has(id)) continue;
+      if (id) seen.add(id);
+      jobs.push(job);
+      added += 1;
+    }
+    const next = res.json.nextCursor || res.json.next_cursor || '';
+    const more = Boolean(res.json.moreDataAvailable || res.json.more_data_available);
+    if (!more || !next || next === cursor || !added) break;
+    cursor = next;
+    await sleep(BOARD_PAUSE_MS);
+  }
+  return summarizeAshby(token, jobs);
+}
+
+function summarizeAshby(token, jobs) {
   const urls = jobs.map((job) => job.jobUrl || job.applyUrl).filter(Boolean);
   let ca = 0;
   let co = 0;
@@ -343,28 +473,63 @@ async function fetchBoard(board) {
   return null;
 }
 
+function collectSearchText(item) {
+  const fragments = (item.text_matches || []).map((match) => match.fragment).filter(Boolean);
+  return [
+    item.html_url,
+    item.path,
+    item.description,
+    item.homepage,
+    item.repository && item.repository.description,
+    item.repository && item.repository.homepage,
+    item.repository && item.repository.html_url,
+    ...fragments
+  ].join(' ');
+}
+
+async function githubSearchPages(kind, query) {
+  const items = [];
+  for (let page = 1; page <= MAX_SEARCH_PAGES; page += 1) {
+    stats.queries += 1;
+    stats.search_pages += 1;
+    const path = kind === 'code'
+      ? `/search/code?q=${encodeURIComponent(query)}&per_page=${SEARCH_PER_PAGE}&page=${page}`
+      : `/search/repositories?q=${encodeURIComponent(query)}&sort=updated&order=desc&per_page=${SEARCH_PER_PAGE}&page=${page}`;
+    const res = await github(path, { textMatch: true });
+    const pageItems = Array.isArray(res.json.items) ? res.json.items : [];
+    items.push(...pageItems);
+    const totalCount = Number(res.json.total_count);
+    const total = Number.isFinite(totalCount) ? Math.min(totalCount, SEARCH_RESULT_CAP) : 0;
+    console.log(`[github ${kind}] status=${res.status} query=${query} page=${page} items=${pageItems.length} collected=${items.length} total=${Number.isFinite(totalCount) ? total : 'n/a'}`);
+    if (!pageItems.length || pageItems.length < SEARCH_PER_PAGE || (Number.isFinite(totalCount) && items.length >= total) || items.length >= SEARCH_RESULT_CAP) {
+      break;
+    }
+    await sleep(kind === 'code' ? CODE_SEARCH_PAUSE_MS : SEARCH_PAUSE_MS);
+  }
+  return items;
+}
+
 async function discoverBoards() {
   const found = new Map();
   for (const seed of SEED_BOARDS) found.set(boardId(seed.ats, seed.token), seed);
 
   for (const query of DISCOVERY_QUERIES) {
-    stats.queries += 1;
-    const repos = await github(`/search/repositories?q=${encodeURIComponent(query)}&sort=updated&order=desc&per_page=10`);
-    for (const repo of repos.json.items || []) {
-      for (const board of extractBoards([repo.html_url, repo.description, repo.homepage].join(' '))) {
+    const repos = await githubSearchPages('repositories', query);
+    for (const repo of repos) {
+      for (const board of extractBoards(collectSearchText(repo))) {
         found.set(boardId(board.ats, board.token), board);
       }
     }
     await sleep(SEARCH_PAUSE_MS);
 
     if (GITHUB_TOKEN) {
-      stats.queries += 1;
-      const code = await github(`/search/code?q=${encodeURIComponent(query)}&per_page=10`);
-      for (const item of code.json.items || []) {
-        const blob = [item.html_url, item.path, item.repository && item.repository.description, item.repository && item.repository.homepage].join(' ');
-        for (const board of extractBoards(blob)) found.set(boardId(board.ats, board.token), board);
+      const code = await githubSearchPages('code', query);
+      for (const item of code) {
+        for (const board of extractBoards(collectSearchText(item))) {
+          found.set(boardId(board.ats, board.token), board);
+        }
       }
-      await sleep(SEARCH_PAUSE_MS);
+      await sleep(CODE_SEARCH_PAUSE_MS);
     }
   }
   stats.boards_seen = found.size;
@@ -464,7 +629,7 @@ async function sendEmail(target) {
 async function run() {
   console.log(`[${new Date().toISOString()}] KorSigil CA/CO HR and ATS buyer scanner`);
   console.log(`dry-run=${DRY_RUN}`);
-  console.log(`secrets: github_token=${Boolean(GITHUB_TOKEN)} resend=${Boolean(RESEND_KEY)} redis=${redisConfigured()}`);
+  console.log(`secrets: gh_pat=${Boolean(String(process.env.GH_PAT || process.env.GITHUB_PAT || '').trim())} github_token=${Boolean(GITHUB_TOKEN)} resend=${Boolean(RESEND_KEY)} redis=${redisConfigured()}`);
   console.log(`Preview: ${SCANNER_URL}`);
 
   if (!DRY_RUN && !RESEND_KEY) {
@@ -494,9 +659,15 @@ async function run() {
   matches.sort((a, b) => b.ca_co_roles - a.ca_co_roles);
   stats.ca_co_matches = matches.length;
   console.log(`CA/CO hiring companies: ${matches.length}`);
+  for (const match of matches) {
+    console.log(`Match: ${match.company} ats=${match.ats} domain=${match.domain} open_roles=${match.open_roles} ca=${match.ca_roles} co=${match.co_roles} estimated_headcount=${match.estimated_headcount} exposure=$${match.projected_statutory_exposure_usd}`);
+  }
 
   for (const match of matches) {
-    if (stats.emails_sent + stats.dry_run_matches >= MAX_EMAILS_PER_RUN) break;
+    if (!DRY_RUN && stats.emails_sent >= MAX_EMAILS_PER_RUN) {
+      console.log(`[cap] live outreach paused after ${MAX_EMAILS_PER_RUN} emails; remaining matches stay queued for later runs`);
+      break;
+    }
     if (await alreadySent(match.domain)) {
       console.log(`[dedup] ${match.domain}`);
       stats.skipped_dedup += 1;
@@ -509,7 +680,7 @@ async function run() {
       continue;
     }
     const target = { ...match, email };
-    console.log(`Match: ${target.company} ats=${target.ats} domain=${target.domain} open_roles=${target.open_roles} ca=${target.ca_roles} co=${target.co_roles} estimated_headcount=${target.estimated_headcount} exposure=$${target.projected_statutory_exposure_usd} email=${target.email}`);
+    console.log(`Outreach: ${target.company} ats=${target.ats} domain=${target.domain} email=${target.email}`);
     const contacted = await sendEmail(target);
     if (!contacted) continue;
     await markSent(match.domain, {

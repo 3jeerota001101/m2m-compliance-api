@@ -19,7 +19,7 @@ Autonomous REST API for auditing January 1, 2027 AI-Hiring (ADMT) and Pay-Data p
 - Legacy host: https://m2m-compliance-api.vercel.app continues to serve the same routes and advertises https://korsigil.com as canonical.
 
 ## Scanner
-`node scripts/nightly-scanner.js --dry-run` finds companies actively hiring in California or Colorado on Greenhouse, Lever, or Ashby public job boards, estimates CA/CO exposure from live open roles, and prints the People/Talent/Compliance outreach payload without sending. Live 6-hour runs need `RESEND_API_KEY` and Upstash Redis (`KV_REST_API_*` or `UPSTASH_REDIS_REST_*`) so `outreach:sent:<domain>` and `optout:<email>` can block duplicates. `GITHUB_TOKEN` or `GH_PAT` expands board discovery.
+`node scripts/nightly-scanner.js --dry-run` finds companies actively hiring in California or Colorado on Greenhouse, Lever, or Ashby public job boards, estimates CA/CO exposure from live open roles, and prints the People/Talent/Compliance outreach payload without sending. The scanner pages through board listings and GitHub search results instead of stopping at the first page of CA/CO matches. Live 6-hour runs need `RESEND_API_KEY` and Upstash Redis (`KV_REST_API_*` or `UPSTASH_REDIS_REST_*`) so `outreach:sent:<domain>` and `optout:<email>` can block duplicates. `GH_PAT` is preferred for GitHub discovery; `GITHUB_TOKEN` remains a fallback. GitHub code-search rate limits retry with exponential backoff.
 
 ## Environment
 Set these on the Vercel project before a paid audit can issue a receipt:
