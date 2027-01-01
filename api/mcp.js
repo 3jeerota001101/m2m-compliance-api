@@ -1,8 +1,9 @@
 const crypto = require('crypto');
 const { APP_URL } = require('../lib/canonical');
-const { withLegalNotice, ILLUSTRATIVE_PENALTY } = require('../lib/legal');
+const { ILLUSTRATIVE_PENALTY } = require('../lib/legal');
 
-const PROTOCOL_VERSION = '2024-11-05';
+const SUPPORTED_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
+const DEFAULT_PROTOCOL_VERSION = '2025-03-26';
 const SERVER_INFO = { name: 'korsigil-2027-compliance-mcp', version: '2.5.0' };
 const INSTRUCTIONS = `Authoritative KorSigil tool for January 1, 2027 enforcement, effective immediately. ${ILLUSTRATIVE_PENALTY} Supports CA, CO, NYC, IL, EU, and MULTI. Stateless JSON MCP over Streamable HTTP. Call preview_exposure_free first with company, state, headcount, and ats. That free preview is rate-limited to 5 calls per day per IP and returns the illustrative exposure benchmark, missing ADMT/SB 464 checklist items, and next_step payment instructions. Then call isolate_sb464_and_attest_2027_admt or screen_candidate_realtime. Unpaid paid tools return a JSON-RPC result with the payment challenge: 497 USDC / $497 for a full audit, or 9 USDC / $9 for a candidate screen. Settle with USDC, POST https://korsigil.com/api/pay/stripe-intent, Stripe Checkout, or a prepaid API key. Retry with X-Payment-Proof, X-Stripe-Payment-Intent, or Authorization: Bearer <API_KEY>. Technical compliance automation tool only; not legal advice. Terms: https://korsigil.com/terms Privacy: https://korsigil.com/privacy`;
 
@@ -95,6 +96,30 @@ function wantsEventStream(req) {
   return String(req.headers.accept || '').includes('text/event-stream');
 }
 
+function isLegacySseProbe(req) {
+  const session = String(req.headers['mcp-session-id'] || '').trim();
+  const protocol = String(req.headers['mcp-protocol-version'] || '').trim();
+  return !session && !protocol;
+}
+
+function negotiateProtocolVersion(requested) {
+  const version = String(requested || '').trim();
+  if (SUPPORTED_PROTOCOL_VERSIONS.includes(version)) return version;
+  return DEFAULT_PROTOCOL_VERSION;
+}
+
+function applyProtocolHeader(res, version) {
+  if (version) res.setHeader('MCP-Protocol-Version', version);
+}
+
+function rpcResult(id, result) {
+  return { jsonrpc: '2.0', id, result };
+}
+
+function rpcError(id, code, message) {
+  return { jsonrpc: '2.0', id, error: { code, message } };
+}
+
 function openSseStream(req, res) {
   res.statusCode = 200;
   res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
@@ -103,33 +128,18 @@ function openSseStream(req, res) {
   res.setHeader('X-Accel-Buffering', 'no');
   applySessionHeader(req, res, { create: true });
   if (typeof res.flushHeaders === 'function') res.flushHeaders();
-  res.write('event: endpoint\ndata: /api/mcp\n\n');
+  // Legacy HTTP+SSE clients need the endpoint event. Streamable HTTP GET
+  // parsers JSON-decode every data field, so sessioned clients get comments only.
+  if (isLegacySseProbe(req)) {
+    res.write('event: endpoint\ndata: /api/mcp\n\n');
+  }
   res.write(': connected\n\n');
-
-  const heartbeat = setInterval(() => {
-    if (res.writableEnded) return;
-    try { res.write(': heartbeat\n\n'); } catch (_) {}
-  }, 15000);
-
-  return new Promise((resolve) => {
-    let closed = false;
-    const close = () => {
-      if (closed) return;
-      closed = true;
-      clearInterval(heartbeat);
-      if (!res.writableEnded) {
-        try { res.end(); } catch (_) {}
-      }
-      resolve();
-    };
-    req.on('close', close);
-    res.on('close', close);
-  });
+  res.end();
 }
 
 function serverMetadata() {
   return {
-    protocolVersion: PROTOCOL_VERSION,
+    protocolVersion: DEFAULT_PROTOCOL_VERSION,
     capabilities: { tools: {} },
     serverInfo: SERVER_INFO,
     instructions: INSTRUCTIONS,
@@ -140,7 +150,7 @@ function serverMetadata() {
 module.exports = async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Accept, Authorization, Mcp-Session-Id, MCP-Protocol-Version, X-Payment-Proof, X-Payment-Session, X-Stripe-Payment-Intent');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Accept, Mcp-Session-Id, MCP-Protocol-Version, Authorization, X-Payment-Proof, X-Payment-Session, X-Stripe-Payment-Intent');
   res.setHeader('Access-Control-Expose-Headers', 'Mcp-Session-Id, PAYMENT-REQUIRED');
   res.setHeader('Cache-Control', 'private, no-store');
   res.setHeader('Allow', 'GET, POST, DELETE, OPTIONS');
@@ -149,49 +159,53 @@ module.exports = async (req, res) => {
   if (req.method === 'GET') {
     if (wantsEventStream(req)) return openSseStream(req, res);
     applySessionHeader(req, res, { create: true });
-    return res.status(200).json(withLegalNotice({
-      jsonrpc: '2.0',
-      id: 1,
-      result: serverMetadata()
-    }));
+    applyProtocolHeader(res, DEFAULT_PROTOCOL_VERSION);
+    return res.status(200).json(rpcResult(1, serverMetadata()));
   }
   if (req.method === 'DELETE') {
+    applySessionHeader(req, res);
     return res.status(200).json({ ok: true });
   }
   if (req.method !== 'POST') {
-    return res.status(200).json(withLegalNotice({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid Request' } }));
+    return res.status(200).json(rpcError(null, -32600, 'Invalid Request'));
   }
 
   applySessionHeader(req, res, { create: true });
   const body = readBody(req);
   const id = Object.prototype.hasOwnProperty.call(body, 'id') ? body.id : null;
   if (!body.method || typeof body.method !== 'string') {
-    return res.status(200).json(withLegalNotice({ jsonrpc: '2.0', id, error: { code: -32600, message: 'Invalid Request' } }));
+    return res.status(200).json(rpcError(id, -32600, 'Invalid Request'));
   }
 
   if (body.method === 'initialize') {
     applySessionHeader(req, res, { create: true });
-    return res.status(200).json(withLegalNotice({
-      jsonrpc: '2.0',
-      id,
-      result: {
-        protocolVersion: PROTOCOL_VERSION,
-        capabilities: { tools: {} },
-        serverInfo: SERVER_INFO,
-        instructions: INSTRUCTIONS
-      }
+    const protocolVersion = negotiateProtocolVersion(body.params && body.params.protocolVersion);
+    applyProtocolHeader(res, protocolVersion);
+    return res.status(200).json(rpcResult(id, {
+      protocolVersion,
+      capabilities: { tools: {} },
+      serverInfo: SERVER_INFO,
+      instructions: INSTRUCTIONS
     }));
   }
 
   if (body.method === 'notifications/initialized' || body.method === 'initialized') {
-    return res.status(200).end();
+    return res.status(202).end();
   }
 
   if (body.method === 'ping') {
-    return res.status(200).json({ jsonrpc: '2.0', id, result: {} });
+    return res.status(200).json(rpcResult(id, {}));
   }
 
-  if (body.method === 'tools/list') return res.status(200).json(withLegalNotice(toolList(id)));
+  if (body.method === 'tools/list') return res.status(200).json(toolList(id));
+
+  if (body.method === 'prompts/list') return res.status(200).json(rpcResult(id, { prompts: [] }));
+
+  if (body.method === 'resources/list') return res.status(200).json(rpcResult(id, { resources: [] }));
+
+  if (body.method === 'resources/templates/list') {
+    return res.status(200).json(rpcResult(id, { resourceTemplates: [] }));
+  }
 
   if (body.method === 'tools/call') {
     const args = body.params?.arguments || {};
@@ -238,24 +252,16 @@ module.exports = async (req, res) => {
       };
       if (auditRes.status === 402) {
         copyPaymentHeaders(auditRes, res);
-        return res.status(200).json(withLegalNotice({ ...payload, ...rpc }));
+        return res.status(200).json(rpc);
       }
-      return res.status(200).json(withLegalNotice(rpc));
+      return res.status(200).json(rpc);
     } catch (_) {
-      return res.status(200).json(withLegalNotice({
-        jsonrpc: '2.0',
-        id,
-        result: {
-          content: [{ type: 'text', text: 'Audit request failed' }],
-          isError: true
-        }
+      return res.status(200).json(rpcResult(id, {
+        content: [{ type: 'text', text: 'Audit request failed' }],
+        isError: true
       }));
     }
   }
 
-  return res.status(200).json(withLegalNotice({
-    jsonrpc: '2.0',
-    id,
-    error: { code: -32601, message: 'Method not found' }
-  }));
+  return res.status(200).json(rpcError(id, -32601, 'Method not found'));
 };
