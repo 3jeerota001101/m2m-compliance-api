@@ -1,4 +1,11 @@
 const { createApiKey } = require('../../lib/payment');
+const monitor = require('../../lib/admin-monitor');
+
+function isMonitorRequest(req) {
+  const query = req.query || {};
+  if (String(query.monitor || '') === '1') return true;
+  return /(?:\?|&)monitor=1(?:&|$)/.test(String(req.url || ''));
+}
 
 function authorized(req) {
   const secret = process.env.ADMIN_SECRET || '';
@@ -10,6 +17,7 @@ function authorized(req) {
 }
 
 module.exports = async (req, res) => {
+  if (isMonitorRequest(req)) return monitor(req, res);
   res.setHeader('Cache-Control', 'private, no-store');
   if (req.method !== 'POST') return res.status(405).json({ error_code: 'METHOD_NOT_ALLOWED' });
   if (!process.env.ADMIN_SECRET) return res.status(503).json({ error_code: 'ADMIN_UNAVAILABLE' });

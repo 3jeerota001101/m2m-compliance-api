@@ -1,5 +1,14 @@
 const { APP_URL } = require('../lib/canonical');
 const { record } = require('../lib/monitor');
+const { serveDiscovery } = require('../lib/discovery');
+
+function discoveryName(req) {
+  const query = req.query || {};
+  const fromQuery = String(query.discovery || '').trim();
+  if (fromQuery) return fromQuery;
+  const match = String(req.url || '').match(/[?&]discovery=([^&]+)/);
+  return match ? decodeURIComponent(match[1]) : '';
+}
 
 const auditRequest = {
   type: 'object',
@@ -79,6 +88,10 @@ const attestationReceipt = {
 };
 
 module.exports = async (req, res) => {
+  const discovery = discoveryName(req);
+  if (discovery === 'llms' || discovery === 'catalog' || discovery === 'plugin') {
+    return serveDiscovery(discovery, req, res);
+  }
   res.setHeader('Access-Control-Allow-Origin', '*');
   if (req.method === 'GET' || req.method === 'HEAD') {
     await record('discovery_manifest', req, 200);

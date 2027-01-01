@@ -3,6 +3,8 @@ const { buildEvent, assertSafeEvent, funnel, KINDS } = require('../lib/monitor')
 const { cookieToken, timingSafeEqualText } = require('../lib/admin-auth');
 const { readDiscovery } = require('../lib/discovery');
 const { PLANS } = require('../lib/plans');
+const fs = require('fs');
+const path = require('path');
 
 function test(name, fn) {
   fn();
@@ -58,6 +60,19 @@ test('discovery files still advertise the live catalog', () => {
   assert.match(readDiscovery('llms').body, /https:\/\/korsigil.com\/api\/preview-exposure/);
   assert.match(readDiscovery('catalog').body, /https:\/\/korsigil.com\/api\/mcp\/server-card/);
   assert.match(readDiscovery('plugin').body, /korsigil_sb464_admt_gatekeeper_2027/);
+});
+
+test('api folder stays within the 12-function deploy cap', () => {
+  const files = [];
+  function walk(dir) {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else if (entry.name.endsWith('.js') && !entry.name.startsWith('_') && !entry.name.startsWith('.')) files.push(full);
+    }
+  }
+  walk(path.join(__dirname, '..', 'api'));
+  assert.ok(files.length <= 12, `expected at most 12 API functions, found ${files.length}`);
 });
 
 test('monitor work does not change live prices', () => {
