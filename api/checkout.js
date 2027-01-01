@@ -4,6 +4,7 @@ const { resolvePlan, planPriceId } = require('../lib/plans');
 const { stripeSecret, stripeRequest } = require('../lib/stripe');
 const { provisionSubscriptionKey, provisionStripeApiKey, lookupApiKey } = require('../lib/payment');
 const { planFromMetadata } = require('../lib/plans');
+const { determineJurisdiction } = require('../lib/jurisdictions');
 
 function sendJson(res, status, payload) {
   res.setHeader('Cache-Control', 'private, no-store');
@@ -103,7 +104,11 @@ module.exports = async (req, res) => {
     const plan = resolvePlan(body.plan);
     const ctx = {
       company: String(body.company || 'Enterprise Organization').slice(0, 500),
-      state: String(body.state || 'CA').slice(0, 16),
+      state: determineJurisdiction(
+        body.state == null || String(body.state).trim() === ''
+          ? { ...body, state: 'CA' }
+          : body
+      ).code,
       ats: String(body.ats || 'Greenhouse').slice(0, 100),
       headcount: Math.max(1, Math.floor(Number(body.headcount) || 150))
     };

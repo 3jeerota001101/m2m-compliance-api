@@ -2,7 +2,8 @@ const crypto = require('crypto');
 const { APP_URL, ISSUER } = require('../lib/canonical');
 const { redis } = require('../lib/kv');
 const { riskAssessment } = require('../lib/risk');
-const { normalizeState } = require('../lib/jurisdictions');
+const { determineJurisdiction } = require('../lib/jurisdictions');
+const { evaluateControlGaps, missingChecklist } = require('../lib/controls');
 const { withLegalNotice, ILLUSTRATIVE_PENALTY } = require('../lib/legal');
 const { paymentRequirements, machineInstruction, priceUsdc, screenPriceUsdc } = require('../lib/payment');
 const { stripeM2mChallenge, stripeSecret, stripeRequest } = require('../lib/stripe');
@@ -25,33 +26,6 @@ function clientIp(req) {
   const forwarded = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
   const realIp = String(req.headers['x-real-ip'] || '').trim();
   return forwarded || realIp || 'unknown';
-}
-
-function checklistFor(state) {
-  const items = {
-    CA: [
-      { id: 'ca_admt_pre_use_notice', label: 'California CCPA ADMT pre-use notice for applicants', status: 'missing_until_audit' },
-      { id: 'ca_admt_opt_out', label: 'ADMT opt-out and human review instructions', status: 'missing_until_audit' },
-      { id: 'sb464_isolation', label: 'SB 464 demographic isolation before ATS scoring', status: 'missing_until_audit' }
-    ],
-    CO: [
-      { id: 'co_ai_act_notice', label: 'Colorado AI Act SB 24-205 high-risk employment disclosure', status: 'missing_until_audit' },
-      { id: 'co_human_review', label: 'Colorado applicant explanation and human review path', status: 'missing_until_audit' },
-      { id: 'sb464_isolation', label: 'SB 464 demographic isolation before ATS scoring', status: 'missing_until_audit' }
-    ],
-    NYC: [
-      { id: 'nyc_ll144_notice', label: 'NYC Local Law 144 AEDT candidate notice', status: 'missing_until_audit' },
-      { id: 'nyc_bias_audit', label: 'NYC AEDT bias-audit availability notice', status: 'missing_until_audit' }
-    ],
-    IL: [
-      { id: 'il_ai_notice', label: 'Illinois 820 ILCS 42 / HB 3773 AI employment notice', status: 'missing_until_audit' }
-    ],
-    EU: [
-      { id: 'eu_annex_iii', label: 'EU AI Act Annex III recruitment transparency notice', status: 'missing_until_audit' }
-    ]
-  };
-  if (state === 'MULTI') return [...items.CA, ...items.CO, ...items.NYC, ...items.IL, ...items.EU];
-  return items[state] || items.CA;
 }
 
 async function enforceRateLimit(ip) {
@@ -131,12 +105,20 @@ module.exports = async (req, res) => {
   }
 
   const body = req.body || {};
+  const determination = determineJurisdiction(body);
   const ctx = {
     company: String(body.company || '').trim().slice(0, 500),
-    state: normalizeState(body.state || 'CA'),
+    state: determination.code,
     headcount: asHeadcount(body.headcount, 150),
     ats: String(body.ats || 'Greenhouse').trim().slice(0, 100)
   };
+  const controlGap = evaluateControlGaps({
+    determination,
+    ats: ctx.ats,
+    candidate_record: body.candidate_record,
+    controls: body.controls,
+    published_notices: body.published_notices
+  });
   if (!ctx.company) {
     return sendJson(res, 400, {
       status: 'COMPANY_REQUIRED',
@@ -175,12 +157,14 @@ module.exports = async (req, res) => {
     free: true,
     company: ctx.company,
     jurisdiction: ctx.state,
+    jurisdiction_determination: determination,
     ats_target: ctx.ats,
     headcount: ctx.headcount,
     statutory_exposure_benchmark: ILLUSTRATIVE_PENALTY,
     risk_assessment: assessment,
     projected_statutory_exposure_usd: assessment.projected_statutory_exposure_usd,
-    missing_checklist: checklistFor(ctx.state),
+    control_gap: controlGap,
+    missing_checklist: missingChecklist(controlGap),
     next_step: {
       message: 'This free preview does not issue a receipt. Settle the $9 candidate screen or the $497 full audit to continue.',
       homepage_check: APP_URL,

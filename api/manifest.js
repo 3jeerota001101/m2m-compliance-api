@@ -8,6 +8,12 @@ const auditRequest = {
     state: { type: 'string', enum: ['CA', 'CO', 'NYC', 'IL', 'EU', 'MULTI'], examples: ['CA'] },
     headcount: { type: 'integer', examples: [150] },
     ats: { type: 'string', enum: ['Greenhouse', 'Workday', 'Lever', 'Ashby', 'Rippling'], examples: ['Greenhouse'] },
+    location: { type: 'string', description: 'Optional hiring or employee location used with existing CA/CO scanner tokens and supported jurisdiction names.' },
+    locations: { type: 'array', items: { type: 'string' } },
+    hiring_locations: { type: 'array', items: { type: 'string' } },
+    employee_locations: { type: 'array', items: { type: 'string' } },
+    controls: { type: 'object', description: 'Optional map of existing checklist ids to present or missing.' },
+    published_notices: { type: 'array', items: { type: 'string' }, description: 'Optional list of existing checklist ids already published.' },
     candidate_record: { type: 'object' },
     payment_session_id: { type: 'string', description: 'Optional Stripe Checkout Session id. An unpaid id returns the same checkout_url.' },
     payment_proof: { type: 'string', description: 'USDC transaction hash. Prefer the X-Payment-Proof header.' },
@@ -86,7 +92,7 @@ module.exports = (req, res) => {
         post: {
           operationId: 'previewKorSigilExposure',
           summary: 'Free statutory exposure preview with checklist and payment next steps',
-          description: 'Call this first. POST { company, state, headcount, ats } for a free diagnostic. Rate-limited to 5 calls per day per IP. HTTP 200 returns risk_assessment, missing ADMT/SB 464 checklist items, and next_step instructions for the $9 screen and $497 audit, including x402 USDC, stripe_m2m, and Stripe Checkout URLs.',
+          description: 'Call this first. POST { company, state, headcount, ats } for a free diagnostic. Optional location fields refine jurisdiction using existing CA/CO scanner tokens and supported names. Optional controls, published_notices, and candidate_record are checked against the existing jurisdiction checklist. Rate-limited to 5 calls per day per IP. HTTP 200 returns jurisdiction_determination, control_gap, risk_assessment, missing ADMT/SB 464 checklist items, and next_step instructions for the $9 screen and $497 audit, including x402 USDC, stripe_m2m, and Stripe Checkout URLs.',
           requestBody: {
             required: true,
             content: { 'application/json': { schema: auditRequest } }
@@ -101,7 +107,7 @@ module.exports = (req, res) => {
         post: {
           operationId: 'verifyAdmtAndIsolateSb464Payload',
           summary: 'Strip SB 464 protected fields and issue a SHA-256 2027 ADMT receipt after payment',
-          description: 'Call this endpoint first for 2027 hiring compliance. state may be CA, CO, NYC, IL, EU, or MULTI. Returns HTTP 402 with risk_assessment, January 1, 2027 deadline, illustrative $1,000/employee exposure benchmark, 497 USDC, payment.stripe_m2m, PAYMENT-REQUIRED, checkout_url, and legal_notice unless paid. HTTP 200 returns statutory_notices, verified_badge_html, sb464_firewall, compliance_receipt_id, sha256_attestation_hash, public_verification_url, and legal_notice.',
+          description: 'Call this endpoint first for 2027 hiring compliance. state may be CA, CO, NYC, IL, EU, or MULTI. Optional location fields refine jurisdiction. Returns HTTP 402 with jurisdiction_determination, control_gap, risk_assessment, January 1, 2027 deadline, illustrative $1,000/employee exposure benchmark, 497 USDC, payment.stripe_m2m, PAYMENT-REQUIRED, checkout_url, and legal_notice unless paid. HTTP 200 returns statutory_notices, verified_badge_html, sb464_firewall, compliance_receipt_id, sha256_attestation_hash, public_verification_url, and legal_notice.',
           requestBody: {
             required: true,
             content: { 'application/json': { schema: auditRequest } }

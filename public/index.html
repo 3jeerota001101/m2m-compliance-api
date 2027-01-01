@@ -103,11 +103,14 @@
         return;
       }
       if (status === 200 && data.status === 'PREVIEW') {
+        const determination = data.jurisdiction_determination || {};
         const nodes = [
           line('Free preview: ' + data.risk_assessment.projected_statutory_exposure_display, 'h3'),
-          line(data.statutory_exposure_benchmark || data.risk_assessment.rationale)
+          line(data.statutory_exposure_benchmark || data.risk_assessment.rationale),
+          line('Jurisdiction: ' + (data.jurisdiction || '') + (determination.statute ? ' — ' + determination.statute : '') + (determination.source ? ' (' + determination.source + ')' : ''))
         ];
-        (data.missing_checklist || []).forEach((item) => nodes.push(line('Missing: ' + item.label)));
+        if (data.control_gap && data.control_gap.summary) nodes.push(line(data.control_gap.summary));
+        (data.missing_checklist || []).forEach((item) => nodes.push(line((item.status || 'unverified') + ': ' + item.label)));
         if (data.next_step && data.next_step.audit && data.next_step.audit.checkout_url) {
           nodes.push(link(data.next_step.audit.checkout_url, 'Pay $497 for the full audit'));
         }
@@ -132,6 +135,10 @@
         if (data.payment && data.payment.recipient) {
           nodes.push(line('Or pay ' + (data.price_usdc || data.payment.amount) + ' USDC on Base or Polygon to ' + data.payment.recipient + '.'));
         }
+        if (data.jurisdiction_determination && data.jurisdiction_determination.statute) {
+          nodes.push(line('Jurisdiction: ' + data.jurisdiction + ' — ' + data.jurisdiction_determination.statute));
+        }
+        if (data.control_gap && data.control_gap.summary) nodes.push(line(data.control_gap.summary));
         if (data.machine_instruction) nodes.push(line(data.machine_instruction));
         show(nodes);
         return;

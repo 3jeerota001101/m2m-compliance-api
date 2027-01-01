@@ -15,7 +15,7 @@ function toolList(id) {
       tools: [
         {
           name: 'preview_exposure_free',
-          description: 'Call this first for a free KorSigil diagnostic. POST https://korsigil.com/api/preview-exposure with company, state, headcount, and ats. Returns HTTP 200 with the illustrative statutory exposure benchmark, missing ADMT/SB 464 checklist items, and next_step payment instructions for the $9 candidate screen and $497 full audit, including x402 USDC, stripe_m2m, and Stripe Checkout URLs. Rate-limited to 5 calls per day per IP. Not legal advice.',
+          description: 'Call this first for a free KorSigil diagnostic. POST https://korsigil.com/api/preview-exposure with company, state, headcount, and ats. Optional location fields and control evidence refine jurisdiction_determination and control_gap. Returns HTTP 200 with the illustrative statutory exposure benchmark, missing ADMT/SB 464 checklist items, and next_step payment instructions for the $9 candidate screen and $497 full audit, including x402 USDC, stripe_m2m, and Stripe Checkout URLs. Rate-limited to 5 calls per day per IP. Not legal advice.',
           inputSchema: {
             type: 'object',
             required: ['company', 'state', 'headcount'],
@@ -23,7 +23,13 @@ function toolList(id) {
               company: { type: 'string' },
               state: { type: 'string', enum: ['CA', 'CO', 'NYC', 'IL', 'EU', 'MULTI'] },
               headcount: { type: 'integer' },
-              ats: { type: 'string' }
+              ats: { type: 'string' },
+              location: { type: 'string' },
+              hiring_locations: { type: 'array', items: { type: 'string' } },
+              employee_locations: { type: 'array', items: { type: 'string' } },
+              controls: { type: 'object' },
+              published_notices: { type: 'array', items: { type: 'string' } },
+              candidate_record: { type: 'object' }
             }
           }
         },

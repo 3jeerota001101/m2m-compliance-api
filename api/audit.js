@@ -31,7 +31,8 @@ const {
 const STRIPE_HOST = ['api', 'stripe', 'com'].join('.');
 const { APP_URL, ISSUER } = require('../lib/canonical');
 const { riskAssessment } = require('../lib/risk');
-const { normalizeState, noticesFor, verifiedBadgeHtml } = require('../lib/jurisdictions');
+const { determineJurisdiction, noticesFor, verifiedBadgeHtml } = require('../lib/jurisdictions');
+const { evaluateControlGaps, missingChecklist } = require('../lib/controls');
 const { planFromMetadata } = require('../lib/plans');
 const { provisionSubscriptionKey } = require('../lib/payment');
 const { withLegalNotice } = require('../lib/legal');
@@ -52,7 +53,16 @@ function sendJson(res, status, payload, extraHeaders) {
   return res.status(status).json(withLegalNotice(payload));
 }
 
-function attestationBody(record, sanitizedResult) {
+function diagnosticFields(ctx) {
+  return {
+    jurisdiction: ctx.state,
+    jurisdiction_determination: ctx.determination,
+    control_gap: ctx.controlGap,
+    missing_checklist: missingChecklist(ctx.controlGap)
+  };
+}
+
+function attestationBody(record, sanitizedResult, ctx) {
   const notices = noticesFor(record);
   const body = {
     status: 'COMPLIANT_VERIFIED',
@@ -71,7 +81,8 @@ function attestationBody(record, sanitizedResult) {
     enforcement_deadline: '2027-01-01',
     statutory_notices: notices.statutory_notices,
     firewall_rules: notices.firewall_rules,
-    admt_2027_pre_use_notice_html: notices.admt_2027_pre_use_notice_html
+    admt_2027_pre_use_notice_html: notices.admt_2027_pre_use_notice_html,
+    ...(ctx ? diagnosticFields(ctx) : {})
   };
   if (sanitizedResult) {
     body.sb464_firewall = {
@@ -169,7 +180,10 @@ async function send402(res, ctx, extra) {
     issuer: ISSUER,
     company: ctx.company,
     jurisdiction: ctx.state,
+    jurisdiction_determination: ctx.determination,
     ats_target: ctx.ats,
+    control_gap: ctx.controlGap,
+    missing_checklist: missingChecklist(ctx.controlGap),
     projected_statutory_exposure_usd: ctx.headcount * 1000,
     enforcement_deadline: '2027-01-01',
     enforcement_status: 'effective_immediately',
@@ -219,16 +233,29 @@ module.exports = async (req, res) => {
   }
 
   const body = req.body || {};
+  const determination = determineJurisdiction(
+    body.state == null || String(body.state).trim() === ''
+      ? { ...body, state: 'CA' }
+      : body
+  );
   const ctx = {
     company: String(body.company || 'Enterprise Organization').slice(0, 500),
-    state: normalizeState(body.state || 'CA'),
+    state: determination.code,
     headcount: asHeadcount(body.headcount, 150),
     ats: String(body.ats || 'Greenhouse').slice(0, 100),
-    strippedFields: []
+    strippedFields: [],
+    determination
   };
   const hasCandidate = body.candidate_record && typeof body.candidate_record === 'object';
   const sanitizedResult = hasCandidate ? sanitizeCandidatePayload(body.candidate_record) : { sanitized: {}, strippedFields: [] };
   ctx.strippedFields = sanitizedResult.strippedFields;
+  ctx.controlGap = evaluateControlGaps({
+    determination,
+    ats: ctx.ats,
+    candidate_record: hasCandidate ? body.candidate_record : undefined,
+    controls: body.controls,
+    published_notices: body.published_notices
+  });
 
   const apiKey = readBearer(req) || String(body.api_key || '');
   const paymentProof = readPaymentProof(req) || String(body.payment_proof || '');
@@ -253,7 +280,7 @@ module.exports = async (req, res) => {
         await consumeLinkedPaymentIntent(key.id);
         const headers = { 'X-Credits-Remaining': String(remaining) };
         if (key.webhook_priority) headers['X-KorSigil-Priority'] = 'enterprise';
-        return sendJson(res, 200, attestationBody(record, hasCandidate ? sanitizedResult : null), headers);
+        return sendJson(res, 200, attestationBody(record, hasCandidate ? sanitizedResult : null, ctx), headers);
       } catch (err) {
         await refundCredit(key.id);
         throw err;
@@ -287,7 +314,7 @@ module.exports = async (req, res) => {
       try {
         await consumeMintedKeyCredit(intent.id, 'audit');
         const record = await issueReceipt(`pi:${intent.id}`, ctx);
-        return sendJson(res, 200, attestationBody(record, hasCandidate ? sanitizedResult : null), {
+        return sendJson(res, 200, attestationBody(record, hasCandidate ? sanitizedResult : null, ctx), {
           'X-Stripe-Payment-Intent-Accepted': intent.id
         });
       } catch (err) {
@@ -317,7 +344,7 @@ module.exports = async (req, res) => {
       }
       try {
         const record = await issueReceipt(`tx:${verified.hash}`, ctx);
-        return sendJson(res, 200, attestationBody(record, hasCandidate ? sanitizedResult : null), {
+        return sendJson(res, 200, attestationBody(record, hasCandidate ? sanitizedResult : null, ctx), {
           'X-Payment-Proof-Accepted': verified.hash
         });
       } catch (err) {
@@ -371,7 +398,7 @@ module.exports = async (req, res) => {
       }
       const apiKey = await provisionStripeApiKey(session.id, 1);
       return sendJson(res, 200, {
-        ...attestationBody(record, hasCandidate ? sanitizedResult : null),
+        ...attestationBody(record, hasCandidate ? sanitizedResult : null, ctx),
         api_key: apiKey,
         credits: 1,
         api_key_header: 'Authorization: Bearer <API_KEY>'
