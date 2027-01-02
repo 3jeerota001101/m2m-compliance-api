@@ -11,7 +11,9 @@
     { "source": "/.well-known/ai-catalog.json", "destination": "/api/manifest?discovery=catalog" },
     { "source": "/.well-known/ai-plugin.json", "destination": "/api/manifest?discovery=plugin" },
     { "source": "/admin/monitor", "destination": "/api/admin/keys?monitor=1" },
-    { "source": "/api/admin/monitor", "destination": "/api/admin/keys?monitor=1" }
+    { "source": "/api/admin/monitor", "destination": "/api/admin/keys?monitor=1" },
+    { "source": "/api/preview-guard", "destination": "/api/preview-exposure?guard=preview" },
+    { "source": "/api/guard-outbound", "destination": "/api/screen-candidate?guard=outbound" }
   ],
   "headers": [
     {

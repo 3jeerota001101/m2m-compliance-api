@@ -17,7 +17,7 @@
     <p>KorSigil Compliance Infrastructure, Henderson, NV 89014. Contact: <a href="mailto:compliance@korsigil.com" style="color:#38bdf8;">compliance@korsigil.com</a>.</p>
 
     <h2>2. Zero-PII candidate processing</h2>
-    <p>When you send a <code>candidate_record</code>, KorSigil processes that payload transiently in memory to strip protected fields such as race, gender, age, disability, and salary history. Raw candidate records are never stored, logged, or resold. Receipts keep only anonymized metadata, company name, jurisdiction, ATS target, timestamps, and SHA-256 hashes.</p>
+    <p>When you send a <code>candidate_record</code>, KorSigil processes that payload transiently in memory to strip protected fields such as race, gender, age, disability, and salary history. Outbound guard payloads are likewise processed transiently in memory to redact API keys, SSNs, payment cards, emails, and phone numbers. Raw candidate records and raw guard payloads are never stored, logged, or resold. Receipts keep only anonymized metadata, company name, jurisdiction, ATS target, redaction counts, timestamps, and SHA-256 hashes.</p>
 
     <h2>3. Information we do keep</h2>
     <p>To operate paid settlement and verification, KorSigil stores:</p>

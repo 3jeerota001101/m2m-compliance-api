@@ -122,6 +122,8 @@ test('prices stay at the configured tollbooth amounts', () => {
   if (previousAudit === undefined) delete process.env.AUDIT_PRICE_USDC;
   else process.env.AUDIT_PRICE_USDC = previousAudit;
   assert.strictEqual(screenPriceUsdc(), '9');
+  assert.strictEqual(PLANS.guard.amountUsd, 9);
+  assert.strictEqual(PLANS.guard.guards, 25);
 });
 
 test('x402 bazaar challenges advertise discovery fields on base', () => {

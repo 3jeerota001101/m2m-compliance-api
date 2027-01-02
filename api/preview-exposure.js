@@ -9,6 +9,7 @@ const { paymentRequirements, bazaarDiscovery, machineInstruction, priceUsdc, scr
 const { stripeM2mChallenge, stripeSecret, stripeRequest } = require('../lib/stripe');
 const { PLANS, planPriceId } = require('../lib/plans');
 const { record } = require('../lib/monitor');
+const { isPreviewGuardRequest, handlePreviewGuard } = require('../lib/guard-http');
 
 const DAILY_LIMIT = 5;
 
@@ -97,6 +98,7 @@ function paymentBlock(tier, checkout) {
 }
 
 module.exports = async (req, res) => {
+  if (isPreviewGuardRequest(req)) return handlePreviewGuard(req, res);
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');

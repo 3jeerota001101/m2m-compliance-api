@@ -25,6 +25,7 @@ const { stripeM2mChallenge, retrievePaymentIntent, paymentIntentMatchesTier, str
 const { riskAssessment } = require('../lib/risk');
 const { withLegalNotice } = require('../lib/legal');
 const { record } = require('../lib/monitor');
+const { isGuardOutboundRequest, handleGuardOutbound } = require('../lib/guard-http');
 
 function sendJson(res, status, payload, extraHeaders) {
   res.setHeader('Cache-Control', 'private, no-store');
@@ -112,6 +113,7 @@ async function send402(req, res, extra) {
 }
 
 module.exports = async (req, res) => {
+  if (isGuardOutboundRequest(req)) return handleGuardOutbound(req, res);
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Payment-Proof, X-Stripe-Payment-Intent');

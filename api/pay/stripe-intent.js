@@ -125,7 +125,9 @@ module.exports = async (req, res) => {
 
     const apiKey = await provisionStripePaymentIntent(intent.id, {
       credits: tier.credits,
-      screens: tier.screens
+      screens: tier.screens,
+      guards: tier.guards,
+      plan: tier.id
     });
     const key = await lookupApiKey(apiKey);
     return sendJson(res, 200, {
@@ -135,6 +137,7 @@ module.exports = async (req, res) => {
       audit_tier: tier.id,
       credits: key ? key.credits : tier.credits,
       micro_credits: key ? key.screens : tier.screens,
+      guard_credits: key ? key.guards : tier.guards,
       retry_header: 'X-Stripe-Payment-Intent',
       api_key_header: 'Authorization: Bearer <API_KEY>',
       next: `Retry POST ${tier.path} with header X-Stripe-Payment-Intent: ${intent.id} or Authorization: Bearer ${apiKey}.`

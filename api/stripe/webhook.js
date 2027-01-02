@@ -48,6 +48,10 @@ async function fulfillCheckout(session) {
     await provisionStripeApiKey(session.id, 0, { screens: 1, plan: 'screen' });
     return { provisioned: true, plan: 'screen' };
   }
+  if (plan.id === 'guard' && session.amount_total === PLANS.guard.amountCents) {
+    await provisionStripeApiKey(session.id, 0, { screens: 0, guards: PLANS.guard.guards, plan: 'guard' });
+    return { provisioned: true, plan: 'guard' };
+  }
   if (session.amount_total !== PLANS.audit.amountCents || session.metadata?.product !== PLANS.audit.product) {
     return { provisioned: false };
   }

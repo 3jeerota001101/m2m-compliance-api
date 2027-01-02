@@ -1,4 +1,4 @@
-const { getReceipt, getCandidateClearance } = require('../lib/receipts');
+const { getReceipt, getCandidateClearance, getGuardReceipt } = require('../lib/receipts');
 const { APP_URL, ISSUER } = require('../lib/canonical');
 const { record: recordMonitor } = require('../lib/monitor');
 
@@ -95,10 +95,49 @@ module.exports = async (req, res) => {
     }
   }
 
+  if (/^KS-GUARD-[A-F0-9]{12}$/.test(id)) {
+    try {
+      const record = await getGuardReceipt(id);
+      if (!record) {
+        const payload = { verified: false, guard_receipt_id: id, error: 'No paid guard receipt is stored for this id.', issuer: ISSUER };
+        return html
+          ? sendHtml(req, res, 404, page({ title: 'Guard receipt not found', verified: false, error: payload.error }))
+          : sendJson(req, res, 404, payload);
+      }
+      const payload = {
+        verified: true,
+        guard_receipt_id: record.guard_receipt_id,
+        status: 'ACTIVE_GUARD_RECEIPT',
+        sha256_attestation_hash: record.sha256,
+        redactions_summary: record.redactions_summary,
+        commitment_flag_count: record.commitment_flag_count,
+        issued_at: record.issued_at,
+        issuer: ISSUER
+      };
+      return html
+        ? sendHtml(req, res, 200, page({
+          title: 'KorSigil guard receipt verified',
+          verified: true,
+          rows: [
+            ['Guard receipt', record.guard_receipt_id],
+            ['Issued at', record.issued_at],
+            ['SHA-256 attestation hash', record.sha256],
+            ['Redactions', String((record.redactions_summary && record.redactions_summary.total) || 0)],
+            ['Status', 'ACTIVE_GUARD_RECEIPT']
+          ]
+        }))
+        : sendJson(req, res, 200, payload);
+    } catch (_) {
+      return html
+        ? sendHtml(req, res, 503, page({ title: 'Verification unavailable', verified: false, error: 'RECEIPT_STORE_UNAVAILABLE' }))
+        : sendJson(req, res, 503, { verified: false, error_code: 'RECEIPT_STORE_UNAVAILABLE', issuer: ISSUER });
+    }
+  }
+
   if (!/^KS-2027-[A-F0-9]{12}$/.test(id)) {
     const payload = {
       verified: false,
-      error: 'Invalid or missing attestation ID. Expected KS-2027- plus 12 hex characters.',
+      error: 'Invalid or missing attestation ID. Expected KS-2027-, KS-CAND-, or KS-GUARD- plus 12 hex characters.',
       issuer: ISSUER,
       get_certified_endpoint: `${APP_URL}/api/audit`
     };

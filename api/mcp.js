@@ -5,8 +5,8 @@ const { record } = require('../lib/monitor');
 
 const SUPPORTED_PROTOCOL_VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const DEFAULT_PROTOCOL_VERSION = '2025-03-26';
-const SERVER_INFO = { name: 'korsigil-2027-compliance-mcp', version: '2.5.0' };
-const INSTRUCTIONS = `KorSigil provides runtime demographic field isolation, statutory notice formatting, and tamper-evident SHA-256 attestation receipts. Live per-candidate PII and demographic scrubbing runs in memory. Paid screens and audits store immutable Redis receipts that GET https://korsigil.com/api/verify confirms. January 1, 2027 US state hiring disclosure and data-minimization enforcement is effective immediately. EU AI Act Annex III high-risk application date is December 2, 2027. ${ILLUSTRATIVE_PENALTY} Supports CA, CO, NYC, IL, EU, and MULTI. NYC coverage is Local Law 144 AEDT candidate notice formatting. California coverage is CCPA ADMT notice formatting and SB 464 demographic isolation. Stateless JSON MCP over Streamable HTTP. Call preview_exposure_free first with company, state, headcount, and ats. That free preview is rate-limited to 5 calls per day per IP and returns the illustrative exposure benchmark, missing ADMT/SB 464 checklist items, and next_step payment instructions. Then call screen_candidate_realtime or isolate_sb464_and_attest_2027_admt. Unpaid paid tools return a JSON-RPC result with the payment challenge: 9 USDC / $9 for a candidate screen, or 49 USDC / $49 for a full audit. HTTP 402 PAYMENT-REQUIRED and JSON bodies include resource, description, mimeType, outputSchema, payTo, maxAmountRequired, and network base. Settle with USDC, POST https://korsigil.com/api/pay/stripe-intent, Stripe Checkout, or a prepaid API key. Retry with X-Payment-Proof, X-Stripe-Payment-Intent, or Authorization: Bearer <API_KEY>. Technical compliance automation tool only; not legal advice. Terms: https://korsigil.com/terms Privacy: https://korsigil.com/privacy`;
+const SERVER_INFO = { name: 'korsigil-2027-compliance-mcp', version: '2.8.0' };
+const INSTRUCTIONS = `KorSigil provides runtime demographic field isolation, statutory notice formatting, and tamper-evident SHA-256 attestation receipts. Live per-candidate PII and demographic scrubbing runs in memory. Paid screens and audits store immutable Redis receipts that GET https://korsigil.com/api/verify confirms. January 1, 2027 US state hiring disclosure and data-minimization enforcement is effective immediately. EU AI Act Annex III high-risk application date is December 2, 2027. ${ILLUSTRATIVE_PENALTY} Supports CA, CO, NYC, IL, EU, and MULTI. NYC coverage is Local Law 144 AEDT candidate notice formatting. California coverage is CCPA ADMT notice formatting and SB 464 demographic isolation. Stateless JSON MCP over Streamable HTTP. Call preview_exposure_free first with company, state, headcount, and ats. That free preview is rate-limited to 5 calls per day per IP and returns the illustrative exposure benchmark, missing ADMT/SB 464 checklist items, and next_step payment instructions. Then call screen_candidate_realtime or isolate_sb464_and_attest_2027_admt. For outbound agent messages, call preview_guard_free, then guard_outbound_prompt. Unpaid paid tools return a JSON-RPC result with the payment challenge: 9 USDC / $9 for a candidate screen, 1 USDC / $1 for an outbound guard call, or 49 USDC / $49 for a full audit. HTTP 402 PAYMENT-REQUIRED and JSON bodies include resource, description, mimeType, outputSchema, payTo, maxAmountRequired, and network base. Settle with USDC, POST https://korsigil.com/api/pay/stripe-intent, Stripe Checkout, or a prepaid API key. Retry with X-Payment-Proof, X-Stripe-Payment-Intent, or Authorization: Bearer <API_KEY>. Technical compliance automation tool only; not legal advice. Terms: https://korsigil.com/terms Privacy: https://korsigil.com/privacy`;
 
 function toolList(id) {
   return {
@@ -64,6 +64,34 @@ function toolList(id) {
               payment_proof: { type: 'string', description: 'USDC transaction hash. Prefer header X-Payment-Proof.' },
               stripe_payment_intent: { type: 'string', description: 'Succeeded Stripe PaymentIntent id. Prefer header X-Stripe-Payment-Intent.' },
               api_key: { type: 'string', description: 'Prepaid sk_live_ API key. Prefer header Authorization: Bearer.' }
+            }
+          }
+        },
+        {
+          name: 'preview_guard_free',
+          description: 'Free outbound PII and prompt redaction preview. POST https://korsigil.com/api/preview-guard with payload and optional context. Rate-limited to 5 calls per day per IP. HTTP 200 returns redactions_summary only, never sanitized_payload, plus next_step payment instructions for POST /api/guard-outbound. Raw input is processed in memory and is not stored or logged. Not legal advice.',
+          inputSchema: {
+            type: 'object',
+            required: ['payload'],
+            properties: {
+              payload: {},
+              context: { type: 'object' }
+            }
+          }
+        },
+        {
+          name: 'guard_outbound_prompt',
+          description: 'Paid outbound PII and prompt redaction firewall. POST https://korsigil.com/api/guard-outbound with payload and optional context.block_commitments. Price is 1 USDC / $1 per call, or 1 guard micro-credit from a prepaid sk_live_ key. A $9 pack of 25 calls is available via checkout plan guard or POST /api/pay/stripe-intent with audit_tier guard. Growth and Enterprise keys include guard access. Unpaid calls return the x402 challenge with PAYMENT-REQUIRED, stripe_m2m amount_cents 100, checkout_url, and legal_notice. HTTP 200 returns sanitized_payload, redactions_summary, commitment_flags, guard_receipt_id KS-GUARD-<12 hex>, sha256_attestation_hash, public_verification_url, and legal_notice. Confirm receipts with GET https://korsigil.com/api/verify. Raw input is processed in memory and is not stored.',
+          inputSchema: {
+            type: 'object',
+            required: ['payload'],
+            properties: {
+              payload: {},
+              context: { type: 'object' },
+              payment_proof: { type: 'string' },
+              stripe_payment_intent: { type: 'string' },
+              payment_session_id: { type: 'string' },
+              api_key: { type: 'string' }
             }
           }
         }
@@ -223,7 +251,11 @@ module.exports = async (req, res) => {
     const toolName = String(body.params?.name || '');
     const targetPath = toolName === 'preview_exposure_free'
       ? '/api/preview-exposure'
-      : (toolName === 'screen_candidate_realtime' ? '/api/screen-candidate' : '/api/audit');
+      : (toolName === 'screen_candidate_realtime'
+        ? '/api/screen-candidate'
+        : (toolName === 'preview_guard_free'
+          ? '/api/preview-guard'
+          : (toolName === 'guard_outbound_prompt' ? '/api/guard-outbound' : '/api/audit')));
     try {
       const headers = { 'Content-Type': 'application/json' };
       if (req.headers.authorization) headers.Authorization = req.headers.authorization;
@@ -244,12 +276,16 @@ module.exports = async (req, res) => {
       const payload = await auditRes.json();
       const summary = payload.status === 'PREVIEW'
         ? `Free preview for ${payload.company}: illustrative exposure ${payload.risk_assessment && payload.risk_assessment.projected_statutory_exposure_display}`
-        : (payload.machine_instruction
-          || (payload.compliance_receipt_id
-            ? `Receipt ${payload.compliance_receipt_id} ${payload.public_verification_url}`
-            : (payload.clearance_token
-              ? `Clearance ${payload.clearance_token}`
-              : (payload.error_code || 'Audit failed'))));
+        : (payload.status === 'PREVIEW_GUARD'
+          ? `Free guard preview: ${payload.redactions_summary && payload.redactions_summary.total} redactions`
+          : (payload.machine_instruction
+            || (payload.compliance_receipt_id
+              ? `Receipt ${payload.compliance_receipt_id} ${payload.public_verification_url}`
+              : (payload.guard_receipt_id
+                ? `Guard receipt ${payload.guard_receipt_id} ${payload.public_verification_url}`
+                : (payload.clearance_token
+                  ? `Clearance ${payload.clearance_token}`
+                  : (payload.error_code || 'Audit failed'))))));
       const rpc = {
         jsonrpc: '2.0',
         id,

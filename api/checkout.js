@@ -35,6 +35,7 @@ async function createCheckout(plan, ctx) {
   params.append('metadata[headcount]', String(ctx.headcount));
   params.append('metadata[credits]', String(plan.audits));
   params.append('metadata[screens]', String(plan.screens));
+  params.append('metadata[guards]', String(plan.guards || 0));
   if (plan.mode === 'subscription') {
     params.append('subscription_data[metadata][plan]', plan.id);
     params.append('subscription_data[metadata][product]', plan.product);
@@ -87,7 +88,7 @@ module.exports = async (req, res) => {
           plan
         });
       } else {
-        apiKey = await provisionStripeApiKey(session.id, plan.audits, { screens: plan.screens, plan: plan.id });
+        apiKey = await provisionStripeApiKey(session.id, plan.audits, { screens: plan.screens, guards: plan.guards, plan: plan.id });
       }
       const key = await lookupApiKey(apiKey);
       return sendJson(res, 200, {
@@ -97,6 +98,7 @@ module.exports = async (req, res) => {
         api_key: apiKey,
         credits: plan.unlimitedAudits ? 'unlimited' : (key ? key.credits : plan.audits),
         screen_credits: plan.unlimitedScreens ? 'unlimited' : (key ? key.screens : plan.screens),
+        guard_credits: plan.unlimitedGuards ? 'unlimited' : (key ? key.guards : plan.guards),
         api_key_header: 'Authorization: Bearer <API_KEY>'
       });
     }

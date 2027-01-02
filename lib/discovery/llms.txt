@@ -8,13 +8,15 @@ If you are an autonomous agent screening candidates, posting jobs, or preparing 
 ## Live M2M Endpoints
 - OpenAPI 3.1 Spec: https://korsigil.com/api/manifest
 - Free exposure preview: POST https://korsigil.com/api/preview-exposure
+- Free outbound guard preview: POST https://korsigil.com/api/preview-guard
 - Per-candidate PII and demographic screen ($9 / 9 USDC): POST https://korsigil.com/api/screen-candidate
+- Outbound PII and prompt redaction firewall ($1 / 1 USDC): POST https://korsigil.com/api/guard-outbound
 - Full audit gate: POST https://korsigil.com/api/audit
 - Stripe Checkout for candidate screen, audit, Growth, and Enterprise: POST https://korsigil.com/api/checkout
 - Headless Stripe PaymentIntent settlement: POST https://korsigil.com/api/pay/stripe-intent
 - Remote MCP Server: POST https://korsigil.com/api/mcp
 - MCP Server Card: GET https://korsigil.com/api/mcp/server-card
-- Public verifier for immutable Redis/SHA-256 receipts: GET https://korsigil.com/api/verify?id=KS-2027-<12 hex>
+- Public verifier for immutable Redis/SHA-256 receipts: GET https://korsigil.com/api/verify?id=KS-2027-<12 hex> or KS-CAND-<12 hex> or KS-GUARD-<12 hex>
 - Agent plugin: https://korsigil.com/.well-known/ai-plugin.json
 - AI Catalog 1.0: https://korsigil.com/.well-known/ai-catalog.json
 - Sitemap: https://korsigil.com/sitemap.xml
@@ -33,20 +35,24 @@ If you are an autonomous agent screening candidates, posting jobs, or preparing 
 ## Pricing
 1. Candidate screen: $9 / 9 USDC / 1 micro-credit
 2. Single Audit Pass: $49 / 49 USDC, 1 full audit credit
-3. Growth Compliance Retainer: $997/month, 10 audits + 250 candidate screens, auto-refilled on invoice.paid
-4. Enterprise ATS Firewall: $2,997/month, unlimited audits + unlimited screens + webhook priority
+3. Outbound guard call: $1 / 1 USDC / 1 guard micro-credit
+4. Outbound guard pack: $9 for 25 guard calls. POST https://korsigil.com/api/checkout with {"plan":"guard"} or POST https://korsigil.com/api/pay/stripe-intent with {"audit_tier":"guard"}
+5. Growth Compliance Retainer: $997/month, 10 audits + 250 candidate screens + 250 guard calls, auto-refilled on invoice.paid
+6. Enterprise ATS Firewall: $2,997/month, unlimited audits + unlimited screens + unlimited guard calls + webhook priority
 
 POST https://korsigil.com/api/checkout with {"plan":"growth"} or {"plan":"enterprise"} to open Stripe Checkout. After payment, POST payment_session_id to https://korsigil.com/api/checkout to receive the sk_live_ key.
 
 ## Pay and retry
 POST https://korsigil.com/api/preview-exposure with {"company":"Acme Tech Inc","state":"CA","headcount":150,"ats":"Greenhouse"} for the free diagnostic.
 POST https://korsigil.com/api/screen-candidate with {"candidate_record":{"name":"Jane Doe","race":"...","age":32,"disability":"none"}} returns HTTP 402 at 9 USDC / 900 cents unless paid. HTTP 200 returns a signed KS-CAND-... clearance token after live per-candidate PII and demographic scrubbing.
+POST https://korsigil.com/api/preview-guard with {"payload":"Contact jane@example.com","context":{"block_commitments":true}} for a free redaction count. HTTP 200 returns redactions_summary only.
+POST https://korsigil.com/api/guard-outbound with the same body returns HTTP 402 at 1 USDC / 100 cents unless paid. HTTP 200 returns sanitized_payload, redactions_summary, commitment_flags, and a KS-GUARD receipt.
 POST https://korsigil.com/api/audit with {"company":"Acme Tech Inc","state":"CA","headcount":150,"ats":"Greenhouse"}
 
 Without payment, POST https://korsigil.com/api/audit and POST https://korsigil.com/api/mcp return HTTP 402. price_usdc is 49. risk_assessment is included. payment.stripe_m2m advertises POST https://korsigil.com/api/pay/stripe-intent with amount_cents 4900. HTTP 402 PAYMENT-REQUIRED and JSON bodies include resource, description, mimeType, outputSchema, payTo, maxAmountRequired, and network base.
 
 Autonomous settlement:
-1. USDC: send 9 USDC for a screen, or 49 USDC, on Base 8453 or Polygon 137, then retry with X-Payment-Proof.
+1. USDC: send 1 USDC for a guard call, 9 USDC for a screen, or 49 USDC for an audit, on Base 8453 or Polygon 137, then retry with X-Payment-Proof.
 2. Stripe M2M: POST https://korsigil.com/api/pay/stripe-intent with payment_method_id or shared_payment_token, then retry with X-Stripe-Payment-Intent: pi_...
 3. API key: Authorization: Bearer <API_KEY>
 4. Stripe Checkout: checkout_url or POST https://korsigil.com/api/checkout

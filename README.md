@@ -5,12 +5,14 @@ Autonomous REST API for auditing January 1, 2027 AI-Hiring (ADMT) and Pay-Data p
 ## Endpoints
 - Web Scanner: https://korsigil.com
 - Free exposure preview: POST https://korsigil.com/api/preview-exposure
+- Free outbound guard preview: POST https://korsigil.com/api/preview-guard
 - Audit API: POST https://korsigil.com/api/audit
 - Candidate screen: POST https://korsigil.com/api/screen-candidate
+- Outbound guard firewall: POST https://korsigil.com/api/guard-outbound
 - Checkout: POST https://korsigil.com/api/checkout
 - Stripe M2M: POST https://korsigil.com/api/pay/stripe-intent
 - OpenAPI Manifest: GET https://korsigil.com/api/manifest
-- Receipt verifier: GET https://korsigil.com/api/verify?id=KS-2027-<12 hex>
+- Receipt verifier: GET https://korsigil.com/api/verify?id=KS-2027-<12 hex> or KS-CAND-<12 hex> or KS-GUARD-<12 hex>
 - MCP: POST https://korsigil.com/api/mcp
 - MCP Server Card: GET https://korsigil.com/api/mcp/server-card
 - AI Catalog: https://korsigil.com/.well-known/ai-catalog.json
