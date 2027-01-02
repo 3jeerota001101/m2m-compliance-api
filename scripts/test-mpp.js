@@ -57,6 +57,16 @@ async function run() {
     assert.strictEqual(result.error_code, 'malformed-credential');
   });
 
+  await test('quoted STRIPE_PROFILE_ID still builds a stripe challenge', async () => {
+    process.env.STRIPE_PROFILE_ID = '"profile_test_korsigilmppchallenge01"';
+    const challenge = await buildStripeChallenge({ tier: 'audit', path: '/api/audit' });
+    assert.ok(challenge);
+    const parsed = parseAuthParams(challenge.wwwAuthenticate)[0];
+    const request = decodeJsonParam(parsed.request);
+    assert.strictEqual(request.methodDetails.networkId, 'profile_test_korsigilmppchallenge01');
+    process.env.STRIPE_PROFILE_ID = 'profile_test_korsigilmppchallenge01';
+  });
+
   if (previousSecret === undefined) delete process.env.STRIPE_SECRET_KEY;
   else process.env.STRIPE_SECRET_KEY = previousSecret;
   if (previousProfile === undefined) delete process.env.STRIPE_PROFILE_ID;
