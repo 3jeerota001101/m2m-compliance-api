@@ -27,6 +27,7 @@ const {
   paymentIntentMatchesTier,
   stripeSecret: stripeM2mSecret
 } = require('../lib/stripe');
+const { attachStripeMpp, settleMppPayment, corsAllowHeaders } = require('../lib/mpp');
 
 const STRIPE_HOST = ['api', 'stripe', 'com'].join('.');
 const { APP_URL, ISSUER } = require('../lib/canonical');
@@ -231,13 +232,19 @@ async function send402(req, res, ctx, extra) {
   };
   if (requirements.payTo) headers['X-Payment-Recipient'] = requirements.payTo;
   if (checkout) headers.Link = `<${checkout.url}>; rel="payment"`;
+  await attachStripeMpp(headers, payload, {
+    tier: 'audit',
+    description: 'KorSigil $49 statutory notice formatting',
+    path: '/api/audit'
+  });
   return sendJson(res, 402, payload, headers);
 }
 
 module.exports = async (req, res) => {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Payment-Session, X-Payment-Proof, X-Stripe-Payment-Intent');
+  res.setHeader('Access-Control-Allow-Headers', corsAllowHeaders(['X-Payment-Session']));
+  res.setHeader('Access-Control-Expose-Headers', 'WWW-Authenticate, PAYMENT-REQUIRED, Payment-Receipt, Link');
 
   if (req.method === 'OPTIONS') return res.status(200).end();
   if (req.method !== 'POST') {
@@ -271,8 +278,9 @@ module.exports = async (req, res) => {
 
   const apiKey = readBearer(req) || String(body.api_key || '');
   const paymentProof = readPaymentProof(req) || String(body.payment_proof || '');
-  const stripePi = readStripePaymentIntent(req) || String(body.stripe_payment_intent || '');
+  let stripePi = readStripePaymentIntent(req) || String(body.stripe_payment_intent || '');
   const paymentSessionId = body.payment_session_id || req.headers['x-payment-session'] || '';
+  let mppReceipt = '';
 
   try {
     if (apiKey) {
@@ -297,6 +305,17 @@ module.exports = async (req, res) => {
       } catch (err) {
         await refundCredit(key.id);
         throw err;
+      }
+    }
+
+    if (!apiKey && !stripePi) {
+      const mpp = await settleMppPayment(req, 'audit');
+      if (mpp && mpp.error_code) {
+        return send402(req, res, ctx, { error_code: mpp.error_code, detail: mpp.detail });
+      }
+      if (mpp && mpp.intent) {
+        stripePi = mpp.intent.id;
+        mppReceipt = mpp.receipt;
       }
     }
 
@@ -328,9 +347,9 @@ module.exports = async (req, res) => {
         await consumeMintedKeyCredit(intent.id, 'audit');
         const record = await issueReceipt(`pi:${intent.id}`, ctx);
         await record('settlement_audit', req, 200);
-        return sendJson(res, 200, attestationBody(record, hasCandidate ? sanitizedResult : null, ctx), {
-          'X-Stripe-Payment-Intent-Accepted': intent.id
-        });
+        const paidHeaders = { 'X-Stripe-Payment-Intent-Accepted': intent.id };
+        if (mppReceipt) paidHeaders['Payment-Receipt'] = mppReceipt;
+        return sendJson(res, 200, attestationBody(record, hasCandidate ? sanitizedResult : null, ctx), paidHeaders);
       } catch (err) {
         await releasePaymentIntent(intent.id);
         throw err;

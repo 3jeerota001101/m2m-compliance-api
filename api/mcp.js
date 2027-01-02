@@ -101,7 +101,7 @@ function toolList(id) {
 }
 
 function copyPaymentHeaders(from, res) {
-  for (const name of ['payment-required', 'x-payment-asset', 'x-payment-amount', 'x-payment-recipient', 'link']) {
+  for (const name of ['payment-required', 'www-authenticate', 'payment-receipt', 'x-payment-asset', 'x-payment-amount', 'x-payment-recipient', 'link']) {
     const value = from.headers.get(name);
     if (value) res.setHeader(name, value);
   }
@@ -264,6 +264,7 @@ module.exports = async (req, res) => {
       else if (args.payment_proof) headers['X-Payment-Proof'] = args.payment_proof;
       if (req.headers['x-stripe-payment-intent']) headers['X-Stripe-Payment-Intent'] = req.headers['x-stripe-payment-intent'];
       else if (args.stripe_payment_intent) headers['X-Stripe-Payment-Intent'] = args.stripe_payment_intent;
+      if (req.headers['payment-authorization']) headers['Payment-Authorization'] = req.headers['payment-authorization'];
       if (req.headers['x-payment-session']) headers['X-Payment-Session'] = req.headers['x-payment-session'];
       const requestHost = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
       const requestProto = String(req.headers['x-forwarded-proto'] || 'https').split(',')[0].trim();
