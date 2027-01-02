@@ -1,5 +1,5 @@
 const assert = require('assert');
-const { buildEvent, assertSafeEvent, funnel, KINDS } = require('../lib/monitor');
+const { buildEvent, assertSafeEvent, funnel, KINDS, parseCount, tallyEvents } = require('../lib/monitor');
 const { cookieToken, timingSafeEqualText } = require('../lib/admin-auth');
 const { readDiscovery } = require('../lib/discovery');
 const { PLANS } = require('../lib/plans');
@@ -73,6 +73,28 @@ test('api folder stays within the 12-function deploy cap', () => {
   }
   walk(path.join(__dirname, '..', 'api'));
   assert.ok(files.length <= 12, `expected at most 12 API functions, found ${files.length}`);
+});
+
+test('parseCount reads Redis GET and MGET values', () => {
+  assert.strictEqual(parseCount({ result: '4' }), 4);
+  assert.strictEqual(parseCount({ result: 7 }), 7);
+  assert.strictEqual(parseCount('3'), 3);
+  assert.strictEqual(parseCount(2), 2);
+  assert.strictEqual(parseCount({ result: null }), 0);
+  assert.strictEqual(parseCount(null), 0);
+});
+
+test('tallied event counts match recorded discovery and audit rows', () => {
+  const counts = tallyEvents([
+    { kind: 'discovery_llms' },
+    { kind: 'discovery_llms' },
+    { kind: 'challenge_audit' },
+    { kind: 'unknown' }
+  ]);
+  assert.strictEqual(counts.discovery_llms, 2);
+  assert.strictEqual(counts.challenge_audit, 1);
+  assert.strictEqual(counts.preview, 0);
+  assert.ok(funnel(counts).discovery > 0);
 });
 
 test('monitor work does not change live prices', () => {
