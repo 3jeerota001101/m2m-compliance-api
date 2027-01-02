@@ -4,7 +4,7 @@ const { buildCandidateClearance, saveCandidateClearance } = require('../lib/rece
 const { APP_URL, ISSUER } = require('../lib/canonical');
 const {
   screenPriceUsdc,
-  paymentRequirements,
+  bazaarChallenge,
   machineInstruction,
   readBearer,
   readPaymentProof,
@@ -59,11 +59,18 @@ async function issueClearance(paymentId, sanitizedResult) {
 
 async function send402(req, res, extra) {
   await record('challenge_screen', req, 402);
-  const requirements = paymentRequirements(screenPriceUsdc());
+  const requirements = bazaarChallenge(screenPriceUsdc(), 'screen');
   const payload = {
     status: 'PAYMENT_REQUIRED',
     error_code: extra?.error_code || 'HTTP_402_SCREEN_GATE',
     issuer: ISSUER,
+    resource: requirements.discovery.resource,
+    description: requirements.discovery.description,
+    mimeType: requirements.discovery.mimeType,
+    outputSchema: requirements.discovery.outputSchema,
+    payTo: requirements.payTo || null,
+    maxAmountRequired: requirements.units,
+    network: 'base',
     remediation_fee_usd: 9,
     enforcement_deadline: '2027-01-01',
     enforcement_status: 'effective_immediately',
@@ -93,7 +100,7 @@ async function send402(req, res, extra) {
     detail: extra?.detail || undefined
   };
   const headers = {
-    'PAYMENT-REQUIRED': Buffer.from(JSON.stringify({ x402Version: 1, accepts: requirements.accepts })).toString('base64'),
+    'PAYMENT-REQUIRED': requirements.headerValue,
     'X-Payment-Asset': 'USDC',
     'X-Payment-Amount': requirements.amount
   };

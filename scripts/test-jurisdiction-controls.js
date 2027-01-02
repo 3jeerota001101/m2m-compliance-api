@@ -2,7 +2,7 @@ const assert = require('assert');
 const { determineJurisdiction, normalizeState, noticesFor, STATUTES } = require('../lib/jurisdictions');
 const { evaluateControlGaps, missingChecklist, checklistFor } = require('../lib/controls');
 const { PLANS } = require('../lib/plans');
-const { priceUsdc, screenPriceUsdc } = require('../lib/payment');
+const { priceUsdc, screenPriceUsdc, bazaarChallenge } = require('../lib/payment');
 
 function test(name, fn) {
   fn();
@@ -122,6 +122,33 @@ test('prices stay at the configured tollbooth amounts', () => {
   if (previousAudit === undefined) delete process.env.AUDIT_PRICE_USDC;
   else process.env.AUDIT_PRICE_USDC = previousAudit;
   assert.strictEqual(screenPriceUsdc(), '9');
+});
+
+test('x402 bazaar challenges advertise discovery fields on base', () => {
+  const previousWallet = process.env.RECEIVING_WALLET_ADDRESS;
+  process.env.RECEIVING_WALLET_ADDRESS = '0x4aBD83fd958F1f81c29bd35052d868Ff6fe2A5F5';
+  for (const [tier, amount, path] of [['screen', '9', '/api/screen-candidate'], ['audit', '49', '/api/audit']]) {
+    const challenge = bazaarChallenge(amount, tier);
+    const decoded = JSON.parse(Buffer.from(challenge.headerValue, 'base64').toString('utf8'));
+    for (const surface of [challenge.challenge, decoded]) {
+      assert.strictEqual(surface.resource, `https://korsigil.com${path}`);
+      assert.ok(surface.description);
+      assert.strictEqual(surface.mimeType, 'application/json');
+      assert.ok(surface.outputSchema && surface.outputSchema.type === 'object');
+      assert.strictEqual(surface.payTo, '0x4aBD83fd958F1f81c29bd35052d868Ff6fe2A5F5');
+      assert.strictEqual(surface.maxAmountRequired, challenge.units);
+      assert.strictEqual(surface.network, 'base');
+    }
+    const baseAccept = decoded.accepts.find((item) => item.network === 'base');
+    assert.ok(baseAccept);
+    assert.strictEqual(baseAccept.resource, `https://korsigil.com${path}`);
+    assert.strictEqual(baseAccept.mimeType, 'application/json');
+    assert.ok(baseAccept.outputSchema);
+    assert.strictEqual(baseAccept.payTo, '0x4aBD83fd958F1f81c29bd35052d868Ff6fe2A5F5');
+    assert.strictEqual(baseAccept.maxAmountRequired, challenge.units);
+  }
+  if (previousWallet === undefined) delete process.env.RECEIVING_WALLET_ADDRESS;
+  else process.env.RECEIVING_WALLET_ADDRESS = previousWallet;
 });
 
 process.stdout.write('all jurisdiction and control-gap tests passed\n');

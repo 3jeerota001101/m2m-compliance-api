@@ -5,7 +5,7 @@ const { riskAssessment } = require('../lib/risk');
 const { determineJurisdiction } = require('../lib/jurisdictions');
 const { evaluateControlGaps, missingChecklist } = require('../lib/controls');
 const { withLegalNotice, ILLUSTRATIVE_PENALTY } = require('../lib/legal');
-const { paymentRequirements, machineInstruction, priceUsdc, screenPriceUsdc } = require('../lib/payment');
+const { paymentRequirements, bazaarDiscovery, machineInstruction, priceUsdc, screenPriceUsdc } = require('../lib/payment');
 const { stripeM2mChallenge, stripeSecret, stripeRequest } = require('../lib/stripe');
 const { PLANS, planPriceId } = require('../lib/plans');
 const { record } = require('../lib/monitor');
@@ -73,7 +73,7 @@ async function createCheckout(plan, ctx) {
 
 function paymentBlock(tier, checkout) {
   const amount = tier === 'screen' ? screenPriceUsdc() : priceUsdc();
-  const requirements = paymentRequirements(amount);
+  const requirements = paymentRequirements(amount, bazaarDiscovery(tier));
   const path = tier === 'screen' ? '/api/screen-candidate' : '/api/audit';
   return {
     price_usd: tier === 'screen' ? 9 : 49,

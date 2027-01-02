@@ -3,7 +3,7 @@ const { sanitizeCandidatePayload } = require('../lib/sanitize');
 const { buildReceipt, buildReceiptFromPayment, getReceipt, getReceiptBySession, saveReceipt } = require('../lib/receipts');
 const {
   priceUsdc,
-  paymentRequirements,
+  bazaarChallenge,
   machineInstruction,
   readBearer,
   readPaymentProof,
@@ -171,7 +171,7 @@ async function createStripeCheckout(ctx) {
 
 async function send402(req, res, ctx, extra) {
   await record('challenge_audit', req, 402);
-  const requirements = paymentRequirements();
+  const requirements = bazaarChallenge(priceUsdc(), 'audit');
   let checkout = extra?.checkout || null;
   if (!checkout) {
     try { checkout = await createStripeCheckout(ctx); } catch (_) { checkout = null; }
@@ -180,6 +180,13 @@ async function send402(req, res, ctx, extra) {
     status: 'PAYMENT_REQUIRED',
     error_code: extra?.error_code || 'HTTP_402_COMPLIANCE_GATE',
     issuer: ISSUER,
+    resource: requirements.discovery.resource,
+    description: requirements.discovery.description,
+    mimeType: requirements.discovery.mimeType,
+    outputSchema: requirements.discovery.outputSchema,
+    payTo: requirements.payTo || null,
+    maxAmountRequired: requirements.units,
+    network: 'base',
     company: ctx.company,
     jurisdiction: ctx.state,
     jurisdiction_determination: ctx.determination,
@@ -215,7 +222,7 @@ async function send402(req, res, ctx, extra) {
     detail: extra?.detail || undefined
   };
   const headers = {
-    'PAYMENT-REQUIRED': Buffer.from(JSON.stringify({ x402Version: 1, accepts: requirements.accepts })).toString('base64'),
+    'PAYMENT-REQUIRED': requirements.headerValue,
     'X-Payment-Asset': 'USDC',
     'X-Payment-Amount': requirements.amount
   };

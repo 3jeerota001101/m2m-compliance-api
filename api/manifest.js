@@ -34,7 +34,7 @@ const auditRequest = {
 
 const paymentRequired = {
   type: 'object',
-  required: ['machine_instruction', 'price_usdc', 'accepts', 'payment'],
+  required: ['machine_instruction', 'price_usdc', 'accepts', 'payment', 'resource', 'description', 'mimeType', 'outputSchema', 'payTo', 'maxAmountRequired', 'network'],
   properties: {
     status: { const: 'PAYMENT_REQUIRED' },
     error_code: { type: 'string' },
@@ -42,6 +42,13 @@ const paymentRequired = {
     payment_session_id: { type: ['string', 'null'] },
     machine_instruction: { type: 'string' },
     price_usdc: { type: 'string' },
+    resource: { type: 'string', format: 'uri' },
+    description: { type: 'string' },
+    mimeType: { const: 'application/json' },
+    outputSchema: { type: 'object' },
+    payTo: { type: ['string', 'null'] },
+    maxAmountRequired: { type: 'string' },
+    network: { const: 'base' },
     accepts: { type: 'array' },
     payment: { type: 'object' },
     remediation_fee_usd: { const: 49 },
@@ -99,9 +106,9 @@ module.exports = async (req, res) => {
   res.status(200).json({
     openapi: '3.1.0',
     info: {
-      title: 'KorSigil — 2027 ADMT Pre-Use Notice & SB 464 Demographic Isolation API (M2M / MCP)',
-      version: '2.6.0',
-      description: 'Multi-jurisdiction compliance infrastructure for January 1, 2027 enforcement, effective immediately. Illustrative statutory exposure benchmark of $1,000 per employee under 2027 AI hiring enforcement frameworks. Supports CA, CO, NYC, IL, EU, and MULTI. Start with free POST /api/preview-exposure. Candidate screens are 9 USDC / $9. Single audits are 49 USDC / $49. Growth is $997/month and Enterprise is $2,997/month. Unpaid paid requests return HTTP 402 with risk_assessment, 49 USDC, payment.stripe_m2m, or Stripe Checkout. Technical compliance automation tool only; not legal advice. Terms: https://korsigil.com/terms Privacy: https://korsigil.com/privacy'
+      title: 'KorSigil — Runtime Demographic Isolation, Statutory Notices, and SHA-256 Attestation API (M2M / MCP)',
+      version: '2.7.0',
+      description: 'KorSigil provides runtime demographic field isolation, statutory notice formatting, and tamper-evident SHA-256 attestation receipts. Live per-candidate PII and demographic scrubbing runs in memory. Paid screens and audits store immutable Redis receipts that GET /api/verify confirms. January 1, 2027 US state hiring disclosure and data-minimization enforcement is effective immediately. EU AI Act Annex III high-risk application date is December 2, 2027. Illustrative statutory exposure benchmark of $1,000 per employee under 2027 AI hiring enforcement frameworks. Supports CA, CO, NYC, IL, EU, and MULTI. NYC coverage is Local Law 144 AEDT candidate notice formatting. California coverage is CCPA ADMT notice formatting and SB 464 demographic isolation. Start with free POST /api/preview-exposure. Candidate screens are 9 USDC / $9. Single audits are 49 USDC / $49. Growth is $997/month and Enterprise is $2,997/month. Unpaid paid requests return HTTP 402 with risk_assessment, 49 USDC, payment.stripe_m2m, Stripe Checkout, and Coinbase x402 Bazaar fields resource, description, mimeType, outputSchema, payTo, maxAmountRequired, and network base. Technical compliance automation tool only; not legal advice. Terms: https://korsigil.com/terms Privacy: https://korsigil.com/privacy'
     },
     servers: [{ url: APP_URL }],
     paths: {
@@ -123,19 +130,19 @@ module.exports = async (req, res) => {
       '/api/screen-candidate': {
         post: {
           operationId: 'screenCandidateRealtime',
-          summary: 'Strip SB 464 protected fields from one candidate and issue a KS-CAND clearance token',
-          description: 'Call this paid endpoint first after the free preview. Priced at 9 USDC or $9. Unpaid calls return HTTP 402 with payment.stripe_m2m.amount_cents 900. Retry with X-Payment-Proof, X-Stripe-Payment-Intent, or Authorization: Bearer with a micro-credit key.',
+          summary: 'Live per-candidate PII and demographic field isolation with a KS-CAND SHA-256 clearance receipt',
+          description: 'Call this paid endpoint first after the free preview. KorSigil scrubs candidate PII and demographic fields in memory and issues a tamper-evident SHA-256 clearance receipt. Confirm stored receipts with GET /api/verify. Priced at 9 USDC or $9. Unpaid calls return HTTP 402 with payment.stripe_m2m.amount_cents 900 and Coinbase x402 Bazaar fields resource, description, mimeType, outputSchema, payTo, maxAmountRequired, and network base. Retry with X-Payment-Proof, X-Stripe-Payment-Intent, or Authorization: Bearer with a micro-credit key.',
           responses: {
-            '200': { description: 'Signed KS-CAND clearance token, sanitized candidate payload, and legal_notice' },
-            '402': { description: 'Payment required for the $9 candidate screen. Body includes legal_notice.' }
+            '200': { description: 'Signed KS-CAND clearance token, sanitized candidate payload, SHA-256 attestation hash, public_verification_url, and legal_notice' },
+            '402': { description: 'Payment required for the $9 candidate screen. Body and PAYMENT-REQUIRED include resource, description, mimeType, outputSchema, payTo, maxAmountRequired, network base, and legal_notice.' }
           }
         }
       },
       '/api/audit': {
         post: {
           operationId: 'verifyAdmtAndIsolateSb464Payload',
-          summary: 'Strip SB 464 protected fields and issue a SHA-256 2027 ADMT receipt after payment',
-          description: 'After the $9 candidate screen, issue the $49 full audit. state may be CA, CO, NYC, IL, EU, or MULTI. Optional location fields refine jurisdiction. Returns HTTP 402 with jurisdiction_determination, control_gap, risk_assessment, January 1, 2027 deadline, illustrative $1,000/employee exposure benchmark, 49 USDC, payment.stripe_m2m, PAYMENT-REQUIRED, checkout_url, and legal_notice unless paid. HTTP 200 returns statutory_notices, verified_badge_html, sb464_firewall, compliance_receipt_id, sha256_attestation_hash, public_verification_url, and legal_notice.',
+          summary: 'Statutory notice formatting, demographic field isolation, and a Redis SHA-256 attestation receipt after payment',
+          description: 'After the $9 candidate screen, issue the $49 full audit. KorSigil formats statutory notices, isolates demographic fields, and stores an immutable Redis SHA-256 attestation receipt. Confirm the receipt with GET /api/verify. state may be CA, CO, NYC, IL, EU, or MULTI. NYC coverage is Local Law 144 AEDT candidate notice formatting. January 1, 2027 US state hiring disclosure and data-minimization enforcement is effective immediately. EU AI Act Annex III high-risk application date is December 2, 2027. Optional location fields refine jurisdiction. Returns HTTP 402 with jurisdiction_determination, control_gap, risk_assessment, illustrative $1,000/employee exposure benchmark, 49 USDC, payment.stripe_m2m, PAYMENT-REQUIRED, checkout_url, legal_notice, and Coinbase x402 Bazaar fields resource, description, mimeType, outputSchema, payTo, maxAmountRequired, and network base unless paid. HTTP 200 returns statutory_notices, verified_badge_html, sb464_firewall, compliance_receipt_id, sha256_attestation_hash, public_verification_url, and legal_notice.',
           requestBody: {
             required: true,
             content: { 'application/json': { schema: auditRequest } }
@@ -146,7 +153,7 @@ module.exports = async (req, res) => {
               content: { 'application/json': { schema: attestationReceipt } }
             },
             '402': {
-              description: 'Payment required. Body includes accepts, payment.recipient, payment.stripe_m2m, price_usdc, machine_instruction, and legal_notice. Header PAYMENT-REQUIRED is the base64 payment challenge. Retry with X-Payment-Proof, X-Stripe-Payment-Intent, or Authorization: Bearer.',
+              description: 'Payment required. Body and PAYMENT-REQUIRED include resource, description, mimeType, outputSchema, payTo, maxAmountRequired, network base, accepts, payment.recipient, payment.stripe_m2m, price_usdc, machine_instruction, and legal_notice. Header PAYMENT-REQUIRED is the base64 payment challenge. Retry with X-Payment-Proof, X-Stripe-Payment-Intent, or Authorization: Bearer.',
               content: { 'application/json': { schema: paymentRequired } }
             },
             '409': {
@@ -163,7 +170,7 @@ module.exports = async (req, res) => {
       '/api/verify': {
         get: {
           operationId: 'verifyKorSigilReceipt',
-          summary: 'Look up a paid KorSigil attestation receipt',
+          summary: 'Look up an immutable Redis SHA-256 KorSigil attestation receipt',
           parameters: [{
             name: 'id',
             in: 'query',
@@ -227,7 +234,7 @@ module.exports = async (req, res) => {
         post: {
           operationId: 'mcpJsonRpc',
           summary: 'Stateless MCP JSON-RPC (initialize, tools/list, tools/call)',
-          description: 'No SSE stream and no Mcp-Session-Id. preview_exposure_free forwards to POST /api/preview-exposure and returns HTTP 200. screen_candidate_realtime forwards to POST /api/screen-candidate. isolate_sb464_and_attest_2027_admt forwards to POST /api/audit. Unpaid paid tools/call returns HTTP 402 with the same x402 challenge plus payment.stripe_m2m. Retry with X-Payment-Proof, X-Stripe-Payment-Intent, or Authorization: Bearer.',
+          description: 'KorSigil MCP exposes runtime demographic field isolation, statutory notice formatting, and tamper-evident SHA-256 attestation receipts. GET /api/verify confirms immutable Redis receipts. preview_exposure_free forwards to POST /api/preview-exposure and returns HTTP 200. screen_candidate_realtime forwards to POST /api/screen-candidate. isolate_sb464_and_attest_2027_admt forwards to POST /api/audit. Unpaid paid tools/call returns the same x402 challenge plus payment.stripe_m2m, including resource, description, mimeType, outputSchema, payTo, maxAmountRequired, and network base. Retry with X-Payment-Proof, X-Stripe-Payment-Intent, or Authorization: Bearer.',
           requestBody: {
             required: true,
             content: { 'application/json': { schema: { type: 'object', required: ['jsonrpc', 'method'], properties: { jsonrpc: { const: '2.0' }, id: {}, method: { type: 'string' }, params: { type: 'object' } } } } }
