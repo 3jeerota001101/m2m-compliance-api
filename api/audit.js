@@ -187,6 +187,9 @@ async function send402(req, res, ctx, extra) {
     payTo: requirements.payTo || null,
     maxAmountRequired: requirements.units,
     network: 'base',
+    extensions: {
+      bazaar: requirements.discovery.bazaar
+    },
     company: ctx.company,
     jurisdiction: ctx.state,
     jurisdiction_determination: ctx.determination,

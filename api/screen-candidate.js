@@ -71,6 +71,9 @@ async function send402(req, res, extra) {
     payTo: requirements.payTo || null,
     maxAmountRequired: requirements.units,
     network: 'base',
+    extensions: {
+      bazaar: requirements.discovery.bazaar
+    },
     remediation_fee_usd: 9,
     enforcement_deadline: '2027-01-01',
     enforcement_status: 'effective_immediately',

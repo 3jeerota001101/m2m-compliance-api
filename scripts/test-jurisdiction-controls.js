@@ -133,17 +133,29 @@ test('x402 bazaar challenges advertise discovery fields on base', () => {
     for (const surface of [challenge.challenge, decoded]) {
       assert.strictEqual(surface.resource, `https://korsigil.com${path}`);
       assert.ok(surface.description);
+      assert.ok(surface.description.includes('December 2, 2027'));
+      assert.ok(surface.description.includes('EU AI Act Annex III'));
+      assert.ok(surface.description.includes('Runtime demographic isolation'));
+      assert.ok(surface.description.includes('immutable Redis receipt moat'));
       assert.strictEqual(surface.mimeType, 'application/json');
-      assert.ok(surface.outputSchema && surface.outputSchema.type === 'object');
+      assert.ok(surface.outputSchema && surface.outputSchema.input);
+      assert.strictEqual(surface.outputSchema.input.type, 'http');
+      assert.strictEqual(surface.outputSchema.input.method, 'POST');
+      assert.strictEqual(surface.outputSchema.input.bodyType, 'json');
+      assert.ok(surface.outputSchema.output && surface.outputSchema.output.schema);
       assert.strictEqual(surface.payTo, '0x4aBD83fd958F1f81c29bd35052d868Ff6fe2A5F5');
       assert.strictEqual(surface.maxAmountRequired, challenge.units);
       assert.strictEqual(surface.network, 'base');
+      assert.ok(surface.extensions && surface.extensions.bazaar && surface.extensions.bazaar.info);
+      assert.strictEqual(surface.extensions.bazaar.info.input.method, 'POST');
     }
     const baseAccept = decoded.accepts.find((item) => item.network === 'base');
     assert.ok(baseAccept);
     assert.strictEqual(baseAccept.resource, `https://korsigil.com${path}`);
     assert.strictEqual(baseAccept.mimeType, 'application/json');
-    assert.ok(baseAccept.outputSchema);
+    assert.ok(baseAccept.outputSchema && baseAccept.outputSchema.input);
+    assert.strictEqual(baseAccept.outputSchema.input.type, 'http');
+    assert.strictEqual(baseAccept.outputSchema.input.method, 'POST');
     assert.strictEqual(baseAccept.payTo, '0x4aBD83fd958F1f81c29bd35052d868Ff6fe2A5F5');
     assert.strictEqual(baseAccept.maxAmountRequired, challenge.units);
   }
